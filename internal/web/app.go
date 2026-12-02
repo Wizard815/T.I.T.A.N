@@ -50,7 +50,10 @@ type App struct {
 
 	Playbooks skills.Set // nil = the built-in ones
 
-	recheck time.Duration // wait after a fix before checking again
+	// Recheck is how long T.I.T.A.N waits after a fix, or after a service
+	// goes down, before checking again (30 s when 0). Labs set it shorter.
+	Recheck time.Duration
+	recheck time.Duration // tests
 	wg      sync.WaitGroup
 	healMu  sync.Mutex
 	healed  map[string]time.Time // service id -> when T.I.T.A.N last looked at it by itself
@@ -514,12 +517,20 @@ func (a *App) run(ctx context.Context, s config.Service, action string) (string,
 	return "", fmt.Errorf("%s isn't something T.I.T.A.N can run", action)
 }
 
+// wait is how long to give a service before checking it again.
+func (a *App) wait() time.Duration {
+	switch {
+	case a.recheck > 0:
+		return a.recheck
+	case a.Recheck > 0:
+		return a.Recheck
+	}
+	return 30 * time.Second
+}
+
 // later re-checks a service after a fix has had time to work.
 func (a *App) later(s config.Service) {
-	d := a.recheck
-	if d == 0 {
-		d = 30 * time.Second
-	}
+	d := a.wait()
 	a.wg.Add(1)
 	go func() {
 		defer a.wg.Done()
@@ -537,10 +548,7 @@ func (a *App) later(s config.Service) {
 // service) and the usual re-check says whether it worked; if not, the
 // owner gets told why. Nothing happens while the service is quiet.
 func (a *App) respond(s config.Service) {
-	d := a.recheck
-	if d == 0 {
-		d = 30 * time.Second
-	}
+	d := a.wait()
 	time.Sleep(d)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()

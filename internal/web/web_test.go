@@ -1271,3 +1271,12 @@ func TestTitan_AnyoneWhoSeesItCanPostAnUpdate(t *testing.T) {
 		t.Fatalf("posted on a service they can't see: %d", code)
 	}
 }
+
+func TestTitan_RecheckSetting(t *testing.T) {
+	if d := (&App{}).wait(); d != 30*time.Second {
+		t.Fatalf("default wait %v, want 30s", d)
+	}
+	if d := (&App{Recheck: 8 * time.Second}).wait(); d != 8*time.Second {
+		t.Fatalf("TITAN_RECHECK wait %v, want 8s", d)
+	}
+}

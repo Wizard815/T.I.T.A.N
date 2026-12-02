@@ -180,6 +180,9 @@ func serve(cfgPath, dataPath string, d *db.DB, a *auth.Auth) error {
 		ExportToken: os.Getenv("TITAN_EXPORT_TOKEN"), HookToken: os.Getenv("TITAN_HOOK_TOKEN"), Salt: s,
 		Playbooks: book, OwnerName: env("TITAN_OWNER_LABEL", "Wizard"), Secure: os.Getenv("TITAN_SECURE_COOKIE") == "1",
 	}
+	if d, err := time.ParseDuration(os.Getenv("TITAN_RECHECK")); err == nil && d > 0 {
+		app.Recheck = d // a lab or demo running faster than real time
+	}
 	app.Agent = &agent.Agent{Models: models, Guard: cfg.Models.Guard, Helper: cfg.Models.Agent, Fallback: cfg.Models.Fallback, Tools: app, Owner: app.OwnerName, Plain: cfg.Style == "plain"}
 	if rk := cfg.Models.Ranker; rk != nil && rk.Model != "" {
 		url := rk.URL
