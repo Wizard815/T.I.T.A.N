@@ -357,9 +357,21 @@ func (a *Agent) Ask(ctx context.Context, u User, text string) Turn {
 	if u.Role == "owner" && !u.Room {
 		ts = append(slices.Clone(tools), quietTool)
 	}
-	nudged := false
+	nudged, emptied := false, false
 	for round := 0; round < maxRounds; round++ {
 		msg, model, err := a.Models.First(ctx, models, msgs, ts, false)
+		if err == nil && strings.TrimSpace(msg.Content) == "" && len(msg.ToolCalls) == 0 && !emptied {
+			// A thinking model can spend its whole answer on reasoning and
+			// return nothing (seen with hy4-flash in the hive lab): the other
+			// model gets one go before the turn gives up.
+			emptied = true
+			t.Calls = append(t.Calls, "empty answer from "+model)
+			if alt := others(model, a.Helper, a.Fallback); len(alt) > 0 {
+				if m2, model2, err2 := a.Models.First(ctx, alt, msgs, ts, false); err2 == nil {
+					msg, model = m2, model2
+				}
+			}
+		}
 		if err != nil && len(t.Proposals) > 0 {
 			// The fix is already offered; the Yes button says the rest.
 			t.Calls = append(t.Calls, "error: "+err.Error())

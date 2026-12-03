@@ -568,6 +568,24 @@ func TestTitan_FallbackModelTakesOver(t *testing.T) {
 	}
 }
 
+func TestTitan_EmptyAnswerGoesToTheFallback(t *testing.T) {
+	w := newWorld(t)
+	w.argos.reply = func(model string, _ map[string]any) (int, map[string]any) {
+		switch model {
+		case "guard-m":
+			return 200, text(`{"verdict":"allow","reason":"ok"}`)
+		case "agent-m":
+			return 200, text("") // a thinking model that spent its answer on reasoning
+		}
+		return 200, toolCall("propose_fix", `{"service":"minecraft","action":"start_service"}`)
+	}
+	_, turn := w.login("alex").do("POST", "/api/chat", map[string]string{"message": "minecraft is down"})
+	props, _ := turn["proposals"].([]any)
+	if turn["model"] != "fallback-m" || len(props) != 1 {
+		t.Fatalf("an empty answer should go to the fallback, which offers the fix: %v", turn)
+	}
+}
+
 func TestTitan_ModelErrorMidTurn(t *testing.T) {
 	w := newWorld(t)
 	w.argos.reply = func(model string, body map[string]any) (int, map[string]any) {
