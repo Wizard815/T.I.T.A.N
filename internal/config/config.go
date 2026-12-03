@@ -66,9 +66,29 @@ type Config struct {
 	// Overseer is where the helper looks up what happened lately
 	// (house_history). Optional.
 	Overseer *Overseer `yaml:"overseer"`
+	// HealWait is how long a service must stay down before T.I.T.A.N looks
+	// at it (asks the model, maybe fixes it). Restarts, updates and
+	// recreates finish inside it, so they never reach the model. Default 3m.
+	HealWait Duration `yaml:"heal_wait"`
+	// DownOK lists services that may be down without it being a problem
+	// (kept around just in case). Match by service id, name or container
+	// name; found containers and Kuma monitors count too. Their card still
+	// shows the state, but there's no alert, no fix and no model call.
+	DownOK []string `yaml:"down_ok"`
 	// ServerView is who sees the server panel (CPU, memory, disks, GPUs from
 	// titan-hands): owner (default), family, friends, or off.
 	ServerView string `yaml:"server_view"`
+}
+
+// IsDownOK says whether s is on the down_ok list.
+func (c *Config) IsDownOK(s Service) bool {
+	for _, x := range c.DownOK {
+		x = strings.TrimSpace(x)
+		if x != "" && (strings.EqualFold(x, s.ID) || strings.EqualFold(x, s.Name) || strings.EqualFold(x, s.Container)) {
+			return true
+		}
+	}
+	return false
 }
 
 // Heals says whether T.I.T.A.N may fix s by itself when it goes down.

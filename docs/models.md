@@ -24,6 +24,15 @@ The **Model calls** switch on the Owner page stops every model call T.I.T.A.N ma
 - Env: `TITAN_MODEL_CALLS=off` starts T.I.T.A.N with it off.
 - Argos can cut T.I.T.A.N off too (its Callers page, app `titan`), but the ranker calls OpenRouter directly, so only this switch stops that.
 
+## When triage asks a model
+
+Triage is the only model call nobody asked for, so it is kept small:
+
+- It waits `heal_wait` (3 minutes by default) and checks again first. A restart, update or recreate that comes back by itself never reaches the model.
+- It only asks when there is a fix it may run (self-heal on, and the service has `start_service` or `restart_service`). With nothing to pick, the owner is told without a model call.
+- Services on `down_ok` are never triaged or alerted on.
+- The call asks for one line of JSON: `max_tokens` 300 and thinking off (`chat_template_kwargs.enable_thinking: false`). Before this, a thinking model could write for the whole 3-minute timeout.
+
 ## Setting the names in Argos
 
 Any Argos way of naming a model works. Two examples:

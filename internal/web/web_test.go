@@ -1483,3 +1483,80 @@ func TestTitan_SelfHealIgnoresAFixFromBeforeTheOutage(t *testing.T) {
 		t.Fatalf("a fix from before this outage stopped the self-heal: %v", got)
 	}
 }
+
+func TestTitan_HealWait(t *testing.T) {
+	if d := (&App{}).healWait(); d != 3*time.Minute {
+		t.Fatalf("default heal wait %v, want 3m", d)
+	}
+	cfg := &config.Config{HealWait: config.Duration(90 * time.Second)}
+	if d := (&App{Cfg: cfg}).healWait(); d != 90*time.Second {
+		t.Fatalf("heal_wait %v, want 90s", d)
+	}
+	if d := (&App{Cfg: cfg, Recheck: 5 * time.Second}).healWait(); d != 5*time.Second {
+		t.Fatalf("TITAN_RECHECK should win in labs: %v", d)
+	}
+}
+
+func TestTitan_TriageIsShortAndOnlyWhenThereIsAFix(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	calls := 0
+	var body map[string]any
+	w.argos.reply = func(model string, b map[string]any) (int, map[string]any) {
+		calls++
+		body = b
+		return 200, text(`{"fix":"start_service","why":"It stopped by itself."}`)
+	}
+	set := func(on bool) {
+		w.docker.mu.Lock()
+		w.docker.running["minecraft"] = on
+		w.docker.mu.Unlock()
+	}
+	cycle := func() {
+		w.app.healed = nil
+		set(true)
+		w.app.Runner.Round(ctx)
+		w.app.Wait()
+		set(false)
+		w.app.Runner.Round(ctx)
+		w.app.Wait()
+	}
+
+	// With a fix to pick: one short call, thinking off.
+	cycle()
+	if calls != 1 {
+		t.Fatalf("triage calls %d, want 1", calls)
+	}
+	if mt, _ := body["max_tokens"].(float64); mt != 300 {
+		t.Fatalf("triage max_tokens %v, want 300", body["max_tokens"])
+	}
+	kw, _ := body["chat_template_kwargs"].(map[string]any)
+	if kw["enable_thinking"] != false {
+		t.Fatalf("triage should turn thinking off: %v", body["chat_template_kwargs"])
+	}
+
+	// down_ok: no model, no fix, no inbox note.
+	w.app.Cfg.DownOK = []string{"Minecraft"}
+	before := len(w.docker.got())
+	cycle()
+	if calls != 1 || len(w.docker.got()) != before {
+		t.Fatalf("down_ok still triaged (%d calls) or fixed (%v)", calls, w.docker.got()[before:])
+	}
+	w.app.Cfg.DownOK = nil
+
+	// Self-heal off: nothing to choose, so no model call; the owner is told.
+	off := false
+	w.app.Cfg.Heal = &off
+	cycle()
+	if calls != 1 {
+		t.Fatalf("model asked with no fix to pick: %d calls", calls)
+	}
+	ups, _ := w.app.DB.Updates(ctx, "minecraft", 10)
+	told := false
+	for _, u := range ups {
+		told = told || strings.Contains(u.Text, "no fix it may run")
+	}
+	if !told {
+		t.Fatalf("owner not told: %+v", ups)
+	}
+}

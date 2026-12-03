@@ -585,14 +585,35 @@ func (a *App) later(s config.Service) {
 	}()
 }
 
+// defaultHealWait is how long something must stay down before T.I.T.A.N
+// looks at it (heal_wait in titan.yaml changes it).
+const defaultHealWait = 3 * time.Minute
+
+// healWait is how long a service must stay down before respond looks at
+// it. Long enough that restarts, updates and recreates come back first.
+func (a *App) healWait() time.Duration {
+	switch {
+	case a.recheck > 0:
+		return a.recheck
+	case a.Recheck > 0:
+		return a.Recheck
+	case a.Cfg != nil && a.Cfg.HealWait.D() > 0:
+		return a.Cfg.HealWait.D()
+	}
+	return defaultHealWait
+}
+
 // respond is T.I.T.A.N looking at something that went down by itself. It
-// waits one check (a blip often clears), then triage reads the check, the
+// waits heal_wait (3 minutes by default) and checks again, so restarts
+// and recreates that come back by themselves never reach the model. If it
+// is still down and there is a fix it may run, triage reads the check, the
 // logs and the playbook and says whether a simple fix should help. If so
 // and self-heal is on, it runs that fix once (once an hour at most per
 // service) and the usual re-check says whether it worked; if not, the
-// owner gets told why. Nothing happens while the service is quiet.
+// owner gets told why. With no fix it may run, the model isn't asked: the
+// owner is just told. Nothing happens while the service is quiet.
 func (a *App) respond(s config.Service, down time.Time) {
-	d := a.wait()
+	d := a.healWait()
 	time.Sleep(d)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -640,7 +661,10 @@ func (a *App) respond(s config.Service, down time.Time) {
 	}
 	var res agent.TriageResult
 	var err error
-	if a.Agent != nil {
+	if len(fixes) == 0 {
+		// Nothing T.I.T.A.N could run, so nothing for a model to choose.
+		res = agent.TriageResult{Why: "It's still down after " + a.healWait().String() + " and T.I.T.A.N has no fix it may run for it."}
+	} else if a.Agent != nil {
 		res, err = a.Agent.Triage(agent.Background(ctx), in) // nobody waits on self-heal
 	} else {
 		err = errors.New("no helper model")
@@ -793,6 +817,9 @@ func (a *App) OnChange(s config.Service, r db.Result) {
 	}
 	if a.quiet(ctx, s.ID) {
 		return // the owner is working on it: no alerts, no fixes
+	}
+	if a.Cfg != nil && a.Cfg.IsDownOK(s) {
+		return // down is fine for this one (down_ok): the card shows it, nothing else
 	}
 	if r.OK {
 		a.hook(ctx, "back_up", s, r.Detail, "")
