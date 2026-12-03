@@ -47,6 +47,9 @@ type App struct {
 	Salt        string // for pseudonyms in events
 	OwnerName   string // shown to people, e.g. "Wizard"
 	Secure      bool   // Secure cookies (behind HTTPS)
+	// ModelCalls is the owner's "Model calls" switch, shared with the
+	// models and the ranker (see models.go).
+	ModelCalls *agent.Switch
 
 	Playbooks skills.Set // nil = the built-in ones
 

@@ -27,6 +27,9 @@ type Ranker struct {
 	// "choice" ones. Respan's Span-01 only takes noul; it's chosen
 	// automatically for respan/ models.
 	Noul bool
+	// Switch is the same "Model calls" switch as Models': off stops the
+	// ranker too (it calls OpenRouter directly, not through Argos).
+	Switch *Switch
 }
 
 func (r *Ranker) noul() bool { return r.Noul || strings.HasPrefix(r.Model, "respan/") }
@@ -64,6 +67,9 @@ const (
 
 // Rank scores a message. It returns the yes-probability per question.
 func (r *Ranker) Rank(ctx context.Context, role, text string) (map[string]float64, error) {
+	if !r.Switch.On() {
+		return nil, ErrModelsOff
+	}
 	state, _ := json.Marshal(map[string]string{"sender_role": role, "message": text})
 	body, _ := json.Marshal(map[string]any{"model": r.Model, "state": string(state), "questions": r.questions()})
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)

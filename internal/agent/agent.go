@@ -280,6 +280,12 @@ const nudgePrompt = `(From T.I.T.A.N, not the person.) You told them to press Ye
 
 // Ask answers one message: guard first, then the helper.
 func (a *Agent) Ask(ctx context.Context, u User, text string) Turn {
+	if a.Models != nil && !a.Models.Switch.On() {
+		// Nothing goes to a model, not even the guard. Nothing can run either:
+		// no verdict from a guard means no tools and no proposals.
+		return Turn{Reply: "Model calls are switched off right now, so I can't answer. You can still see the board and use its buttons.",
+			Verdict: Verdict{Verdict: Allow, Reason: "model calls are off"}, asked: text}
+	}
 	v := a.Check(ctx, u, text)
 	t := Turn{Verdict: v, asked: text}
 	switch v.Verdict {

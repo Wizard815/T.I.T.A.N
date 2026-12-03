@@ -166,7 +166,8 @@ func serve(cfgPath, dataPath string, d *db.DB, a *auth.Auth) error {
 	if hd.URL != "" && hd.Token == "" {
 		return fmt.Errorf("hands.url is set but %s is empty: set the same token in both containers", cfg.Hands.TokenEnv)
 	}
-	models := &agent.Models{URL: cfg.Argos.URL, HTTP: &http.Client{}, Timeout: cfg.Argos.Timeout.D()}
+	modelCalls := &agent.Switch{} // the owner's "Model calls" switch
+	models := &agent.Models{URL: cfg.Argos.URL, HTTP: &http.Client{}, Timeout: cfg.Argos.Timeout.D(), Switch: modelCalls}
 	if cfg.Argos.APIKeyEnv != "" {
 		models.APIKey = os.Getenv(cfg.Argos.APIKeyEnv)
 	}
@@ -179,6 +180,13 @@ func serve(cfgPath, dataPath string, d *db.DB, a *auth.Auth) error {
 		Cfg: cfg, DB: d, Auth: a, Runner: runner, Hands: hd, HTTP: hc,
 		ExportToken: os.Getenv("TITAN_EXPORT_TOKEN"), HookToken: os.Getenv("TITAN_HOOK_TOKEN"), Salt: s,
 		Playbooks: book, OwnerName: env("TITAN_OWNER_LABEL", "Wizard"), Secure: os.Getenv("TITAN_SECURE_COOKIE") == "1",
+		ModelCalls: modelCalls,
+	}
+	if err := app.LoadModelCalls(ctx, strings.EqualFold(os.Getenv("TITAN_MODEL_CALLS"), "off")); err != nil {
+		return fmt.Errorf("model calls switch: %w", err)
+	}
+	if !modelCalls.On() {
+		slog.Warn("model calls are switched off (Owner → Model calls)")
 	}
 	if d, err := time.ParseDuration(os.Getenv("TITAN_RECHECK")); err == nil && d > 0 {
 		app.Recheck = d // a lab or demo running faster than real time
@@ -189,7 +197,7 @@ func serve(cfgPath, dataPath string, d *db.DB, a *auth.Auth) error {
 		if url == "" {
 			url = "https://openrouter.ai/api/alpha/decisions"
 		}
-		app.Agent.Ranker = &agent.Ranker{URL: url, Model: rk.Model, APIKey: os.Getenv(rk.KeyEnv), HTTP: &http.Client{}}
+		app.Agent.Ranker = &agent.Ranker{URL: url, Model: rk.Model, APIKey: os.Getenv(rk.KeyEnv), HTTP: &http.Client{}, Switch: modelCalls}
 	}
 	runner.OnChange = app.OnChange
 	runner.AfterRound = app.SweepQuiet

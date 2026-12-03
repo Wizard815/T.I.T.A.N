@@ -10,6 +10,14 @@ T.I.T.A.N asks Argos for three model names. Which real model each name means is 
 
 T.I.T.A.N sends `X-Argos-App: titan` on every call, so Argos can show its usage and apply limits or a dollar budget to it alone.
 
+## Switching model calls off
+
+The **Model calls** switch on the Owner page stops every model call T.I.T.A.N makes: the guard, the helper, triage and the ranker. The container keeps running, so the board, checks, the room and the Yes buttons still work. Chat answers that model calls are off, and self-heal falls back to its plain rule (start what's off, restart the rest). The switch is saved, so it stays off after a restart.
+
+- API (owner): `GET /api/owner/model-calls` gives `{"on": true}`; `PUT` it with `{"on": false}`.
+- Env: `TITAN_MODEL_CALLS=off` starts T.I.T.A.N with it off.
+- Argos can cut T.I.T.A.N off too (its Callers page, app `titan`), but the ranker calls OpenRouter directly, so only this switch stops that.
+
 ## Setting the names in Argos
 
 Any Argos way of naming a model works. Two examples:
