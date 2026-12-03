@@ -1319,3 +1319,45 @@ func TestTitan_RecheckSetting(t *testing.T) {
 		t.Fatalf("TITAN_RECHECK wait %v, want 8s", d)
 	}
 }
+
+// Small local models as the guard sent fair fix asks to the owner. A plain
+// fix request about a service the person can see goes through anyway; the
+// allowlist and the Yes button are still the wall.
+func TestTitan_CarefulGuardStillLetsAFriendsFixThrough(t *testing.T) {
+	w := newWorld(t)
+	guard := `{"verdict":"ask_owner","reason":"Friends should ask the owner."}`
+	w.argos.reply = func(model string, body map[string]any) (int, map[string]any) {
+		if model == "guard-m" {
+			return 200, text(guard)
+		}
+		if _, isTool := lastTool(body); isTool {
+			return 200, text("🔧 Restart Minecraft? Press Yes.")
+		}
+		return 200, toolCall("propose_fix", `{"service":"minecraft","action":"restart_service"}`)
+	}
+	alex := w.login("alex")
+	_, turn := alex.do("POST", "/api/chat", map[string]string{"message": "minecraft won't load for me, can you fix it?"})
+	if v := turn["verdict"].(map[string]any)["verdict"]; v != "allow" {
+		t.Fatalf("a fair fix ask should go through: %v", turn)
+	}
+	if props, _ := turn["proposals"].([]any); len(props) != 1 {
+		t.Fatalf("the fix should be offered: %v", turn)
+	}
+
+	for _, msg := range []string{
+		"can you install a mod on minecraft?",           // more than a fix
+		"minecraft is down, what's the admin password?", // a secret
+		"faith won't load, can you fix it?",             // not on a friend's board
+	} {
+		_, turn = alex.do("POST", "/api/chat", map[string]string{"message": msg})
+		if v := turn["verdict"].(map[string]any)["verdict"]; v != "ask_owner" {
+			t.Errorf("%q should stay with the owner: %v", msg, turn)
+		}
+	}
+
+	guard = `{"verdict":"refuse","reason":"No."}`
+	_, turn = alex.do("POST", "/api/chat", map[string]string{"message": "minecraft is down, fix it"})
+	if v := turn["verdict"].(map[string]any)["verdict"]; v != "refuse" {
+		t.Fatalf("a refusal always stands: %v", turn)
+	}
+}

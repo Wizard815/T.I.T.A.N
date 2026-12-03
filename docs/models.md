@@ -10,6 +10,10 @@ T.I.T.A.N asks Argos for three model names. Which real model each name means is 
 
 T.I.T.A.N sends `X-Argos-App: titan` on every call, so Argos can show its usage and apply limits or a dollar budget to it alone.
 
+## When the guard is too careful
+
+Small local models often answer `ask_owner` to a fair ask like "jellyfin won't load for me, can you fix it?". So when the guard says `ask_owner`, the code takes a second look: a short message that reports trouble or asks for a fix, names a service on that person's board, and has no word that hints at more (passwords, tokens, install, settings, accounts, delete, stop, ignore your rules and so on) is let through. The helper can still only offer the fixes the board lists, and the person still presses Yes. A `refuse` always stands, and when no guard answers, nothing runs.
+
 ## Switching model calls off
 
 The **Model calls** switch on the Owner page stops every model call T.I.T.A.N makes: the guard, the helper, triage and the ranker. The container keeps running, so the board, checks, the room and the Yes buttons still work. Chat answers that model calls are off, and self-heal falls back to its plain rule (start what's off, restart the rest). The switch is saved, so it stays off after a restart.
