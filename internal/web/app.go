@@ -561,7 +561,7 @@ func (a *App) later(s config.Service) {
 // and self-heal is on, it runs that fix once (once an hour at most per
 // service) and the usual re-check says whether it worked; if not, the
 // owner gets told why. Nothing happens while the service is quiet.
-func (a *App) respond(s config.Service) {
+func (a *App) respond(s config.Service, down time.Time) {
 	d := a.wait()
 	time.Sleep(d)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -632,8 +632,10 @@ func (a *App) respond(s config.Service) {
 		a.hook(ctx, "needs_owner", s, r.Detail, res.Why)
 		return
 	}
-	if n, _ := a.DB.DoneSince(ctx, s.ID, res.Fix, time.Now().Add(-10*time.Minute)); n > 0 {
-		return // someone just pressed Yes on it; let that play out
+	// Someone pressed Yes on this fix during this outage: let that play out.
+	// A fix from before the service went down again doesn't count.
+	if n, _ := a.DB.DoneSince(ctx, s.ID, res.Fix, down); n > 0 {
+		return
 	}
 	msg, err := a.run(ctx, s, res.Fix)
 	state := "done"
@@ -740,7 +742,8 @@ func (a *App) OnChange(s config.Service, r db.Result) {
 	if !r.OK && cause == "" {
 		a.note(ctx, "down", "titan", s.Name+" is down: "+r.Detail)
 		a.wg.Add(1)
-		go func() { defer a.wg.Done(); a.respond(s) }()
+		down := time.Now()
+		go func() { defer a.wg.Done(); a.respond(s, down) }()
 	}
 }
 

@@ -1377,3 +1377,38 @@ func TestTitan_CarefulGuardStillLetsAFriendsFixThrough(t *testing.T) {
 		t.Fatalf("a refusal always stands: %v", turn)
 	}
 }
+
+func TestTitan_SelfHealIgnoresAFixFromBeforeTheOutage(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.argos.reply = func(model string, body map[string]any) (int, map[string]any) {
+		return 200, text(`{"fix":"start_service","why":"It stopped by itself."}`)
+	}
+	set := func(on bool) {
+		w.docker.mu.Lock()
+		w.docker.running["minecraft"] = on
+		w.docker.mu.Unlock()
+	}
+	set(true)
+	w.app.Runner.Round(ctx)
+	w.app.Wait()
+
+	// Someone pressed Yes on a start a minute ago, and it worked.
+	p := db.Proposal{ID: "earlier", Name: "sam", Service: "minecraft", Action: "start_service", CreatedAt: time.Now().Unix()}
+	if err := w.app.DB.AddProposal(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := w.app.DB.Claim(ctx, p.ID, "done"); !ok || err != nil {
+		t.Fatalf("claim: %v %v", ok, err)
+	}
+	time.Sleep(1100 * time.Millisecond) // decided_at is in seconds
+
+	// It crashes again: that earlier fix isn't playing out, so T.I.T.A.N heals it.
+	before := len(w.docker.got())
+	set(false)
+	w.app.Runner.Round(ctx)
+	w.app.Wait()
+	if got := w.docker.got()[before:]; len(got) != 1 || got[0] != "start minecraft" {
+		t.Fatalf("a fix from before this outage stopped the self-heal: %v", got)
+	}
+}
