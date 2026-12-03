@@ -40,6 +40,7 @@
 
   .tip { position:absolute; z-index:30; background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:6px 10px; font-size:.78rem; line-height:1.4; box-shadow:0 6px 20px rgba(0,0,0,.25); pointer-events:auto; }
   .tip b { display:block; color:var(--head); font-size:.72rem; margin-bottom:2px; } .tip div + div { margin-top:4px; }
+  .mc { display:flex; align-items:center; gap:10px; flex-wrap:wrap; } .mc button[role=switch] { min-height:44px; min-width:88px; font-weight:600; } .mc button[aria-checked=false] { color:var(--bad); border-color:var(--bad); }
   .tablewrap { overflow-x:auto; } .runs summary { cursor:pointer; color:var(--head); } .chks { display:flex; flex-wrap:wrap; gap:4px 12px; margin:6px 0; max-width:420px; } .chk { font-size:.8rem; white-space:nowrap; }
   .pill.runs { margin-left:6px; font-size:.68rem; color:var(--accent); border-color:var(--accent); }
   /* 1. header with the info */
@@ -257,6 +258,11 @@
 
 <div class="wrap">
   <div id="ownerView" class="hidden">
+    <section aria-labelledby="mcTitle">
+      <h2 id="mcTitle">Model calls</h2>
+      <p class="hint">Off stops every model call T.I.T.A.N makes (the safety check, the helper, triage and the ranker) without stopping the container. The board, checks and Yes buttons keep working, and self-heal falls back to its plain rule. It stays off after a restart until you turn it back on.</p>
+      <div class="mc"><button class="quiet" role="switch" id="mcSwitch" aria-checked="true" aria-labelledby="mcTitle">On</button><span id="mcMsg" role="status" aria-live="polite"></span></div>
+    </section>
     <section>
       <h2>Inbox</h2>
       <p class="hint">Refused asks, things passed to you, fixes that failed, and services that went down.</p>
@@ -728,7 +734,18 @@ function forward(c, u, where) {
 $('offIt').addEventListener('click', () => postUpdate({ working: false }));
 $('updClose').addEventListener('click', () => $('upd').close());
 
+function showModelCalls(on) {
+  $('mcSwitch').setAttribute('aria-checked', String(on));
+  $('mcSwitch').textContent = on ? 'On' : 'Off';
+  $('mcMsg').textContent = on ? 'T.I.T.A.N may call models.' : 'Model calls are off. Nothing goes to a model.';
+}
+$('mcSwitch').addEventListener('click', async () => {
+  const on = $('mcSwitch').getAttribute('aria-checked') !== 'true';
+  try { showModelCalls((await api('/api/owner/model-calls', { method: 'PUT', body: { on } })).on); }
+  catch (e) { $('mcMsg').textContent = e.message; }
+});
 async function loadOwner() {
+  api('/api/owner/model-calls').then(r => showModelCalls(r.on)).catch(e => { $('mcMsg').textContent = e.message; });
   try {
     const notes = await api('/api/owner/inbox');
     $('inbox').replaceChildren(...(notes.length ? notes.map(n => el('tr', {},

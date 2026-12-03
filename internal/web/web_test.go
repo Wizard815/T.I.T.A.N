@@ -263,8 +263,9 @@ func newWorld(t *testing.T) *world {
 	}
 	hd := &hands.Client{URL: handsSrv.URL, Token: "hands-token-0123456789"}
 	runner := &checks.Runner{Cfg: cfg, DB: d, Hands: hd, HTTP: http.DefaultClient}
-	app := &App{Cfg: cfg, DB: d, Auth: a, Runner: runner, Hands: hd, HTTP: http.DefaultClient, ExportToken: "export-token", Salt: "s", OwnerName: "Wizard", recheck: time.Millisecond}
-	app.Agent = &agent.Agent{Models: &agent.Models{URL: argos.URL}, Guard: cfg.Models.Guard, Helper: cfg.Models.Agent, Fallback: cfg.Models.Fallback, Tools: app, Owner: "Wizard"}
+	sw := &agent.Switch{}
+	app := &App{Cfg: cfg, DB: d, Auth: a, Runner: runner, Hands: hd, HTTP: http.DefaultClient, ExportToken: "export-token", Salt: "s", OwnerName: "Wizard", recheck: time.Millisecond, ModelCalls: sw}
+	app.Agent = &agent.Agent{Models: &agent.Models{URL: argos.URL, Switch: sw}, Guard: cfg.Models.Guard, Helper: cfg.Models.Agent, Fallback: cfg.Models.Fallback, Tools: app, Owner: "Wizard"}
 	runner.OnChange = app.OnChange
 	runner.AfterRound = app.SweepQuiet
 	runner.Round(ctx)
@@ -421,6 +422,44 @@ func TestTitan_GuardDownFailsClosed(t *testing.T) {
 	}
 	if got := w.argos.called(); strings.Join(got, ",") != "guard-m,fallback-m" {
 		t.Fatalf("guard then fallback should be tried, then stop: %v", got)
+	}
+}
+
+func TestTitan_ModelCallsSwitchStopsEveryModelCall(t *testing.T) {
+	w := newWorld(t)
+	owner, kim := w.login("wizard"), w.login("kim")
+	if code, _ := kim.do("PUT", "/api/owner/model-calls", map[string]bool{"on": false}); code != 403 {
+		t.Fatalf("only the owner flips the switch: %d", code)
+	}
+	if code, b := owner.do("PUT", "/api/owner/model-calls", map[string]bool{"on": false}); code != 200 || b["on"] != false {
+		t.Fatalf("switch off: %d %v", code, b)
+	}
+	before := len(w.argos.called())
+	_, turn := kim.do("POST", "/api/chat", map[string]string{"message": "restart faith please"})
+	if !strings.Contains(turn["reply"].(string), "switched off") || turn["proposals"] != nil {
+		t.Fatalf("off means a plain answer and nothing offered: %v", turn)
+	}
+	// Triage of a service that goes down asks no model either; the plain rule still applies.
+	w.docker.mu.Lock()
+	w.docker.running["faith"] = false
+	w.docker.mu.Unlock()
+	w.app.Runner.Round(context.Background())
+	w.app.Wait()
+	if got := w.argos.called(); len(got) != before {
+		t.Fatalf("no model may be called while off: %v", got[before:])
+	}
+	// Saved: a restart (a fresh load from the database) keeps it off.
+	w.app.ModelCalls.Set(true)
+	if err := w.app.LoadModelCalls(context.Background(), false); err != nil || w.app.ModelCalls.On() {
+		t.Fatalf("the switch should be saved off: %v", err)
+	}
+	if _, b := owner.do("GET", "/api/owner/model-calls", nil); b["on"] != false {
+		t.Fatalf("get: %v", b)
+	}
+	owner.do("PUT", "/api/owner/model-calls", map[string]bool{"on": true})
+	kim.do("POST", "/api/chat", map[string]string{"message": "is faith ok?"})
+	if got := w.argos.called(); len(got) == before {
+		t.Fatal("back on: the guard should be asked again")
 	}
 }
 

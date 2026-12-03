@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -48,14 +49,31 @@ type Models struct {
 	APIKey  string
 	HTTP    *http.Client
 	Timeout time.Duration
+	Switch  *Switch // the owner's "Model calls" switch; nil = always on
 }
 
 var ErrNoModels = errors.New("no model is set up (argos.url in titan.yaml)")
+
+// ErrModelsOff is every model call while the owner has model calls switched off.
+var ErrModelsOff = errors.New("model calls are switched off in T.I.T.A.N (Owner → Model calls)")
+
+// Switch is the owner's "Model calls" switch. Off stops every model call
+// (Argos and the ranker) before anything leaves T.I.T.A.N.
+type Switch struct{ off atomic.Bool }
+
+// On reports whether model calls may run. A nil switch is always on.
+func (s *Switch) On() bool { return s == nil || !s.off.Load() }
+
+// Set turns model calls on or off.
+func (s *Switch) Set(on bool) { s.off.Store(!on) }
 
 // Chat asks one model. Errors say which model failed and why.
 func (m *Models) Chat(ctx context.Context, model string, msgs []Message, tools []Tool, jsonOut bool) (Message, error) {
 	if m == nil || m.URL == "" {
 		return Message{}, ErrNoModels
+	}
+	if !m.Switch.On() {
+		return Message{}, ErrModelsOff
 	}
 	if model == "" {
 		return Message{}, errors.New("no model name given")
@@ -106,6 +124,9 @@ func (m *Models) Chat(ctx context.Context, model string, msgs []Message, tools [
 // First tries each model in order and returns the first answer, with the
 // model that gave it.
 func (m *Models) First(ctx context.Context, models []string, msgs []Message, tools []Tool, jsonOut bool) (Message, string, error) {
+	if m != nil && !m.Switch.On() {
+		return Message{}, "", ErrModelsOff
+	}
 	var errs []string
 	for _, name := range models {
 		if name == "" {
