@@ -35,6 +35,9 @@ Fixes you may pick: %[2]s
 
 Answer with JSON only: {"fix": "<one of the fixes, or empty>", "why": "<one plain sentence a non-technical person understands, naming what you saw>"}`
 
+// TriageOpts limit triage's model calls.
+var TriageOpts = Opts{MaxTokens: 300, NoThink: true}
+
 // Triage asks the helper model (then the fallback) for a verdict.
 func (a *Agent) Triage(ctx context.Context, in TriageInput) (TriageResult, error) {
 	fixes := "none"
@@ -59,7 +62,9 @@ func (a *Agent) Triage(ctx context.Context, in TriageInput) (TriageResult, error
 		{Role: "system", Content: fmt.Sprintf(triagePrompt, a.Owner, fixes)},
 		{Role: "user", Content: b.String()},
 	}
-	msg, model, err := a.Models.First(ctx, []string{a.Helper, a.Fallback}, msgs, nil, true)
+	// One line of JSON is all triage needs: no reasoning, and a hard cap so
+	// a model that rambles anyway stops in seconds instead of minutes.
+	msg, model, err := a.Models.FirstWith(ctx, []string{a.Helper, a.Fallback}, msgs, nil, true, TriageOpts)
 	if err != nil {
 		return TriageResult{}, err
 	}

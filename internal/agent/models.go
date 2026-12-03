@@ -82,8 +82,19 @@ func Priority(ctx context.Context) string {
 	return p
 }
 
+// Opts limit one call. Zero means "the model's own defaults".
+type Opts struct {
+	MaxTokens int  // cap on the answer's length (max_tokens)
+	NoThink   bool // ask the model to answer without reasoning first
+}
+
 // Chat asks one model. Errors say which model failed and why.
 func (m *Models) Chat(ctx context.Context, model string, msgs []Message, tools []Tool, jsonOut bool) (Message, error) {
+	return m.ChatWith(ctx, model, msgs, tools, jsonOut, Opts{})
+}
+
+// ChatWith is Chat with limits on the answer.
+func (m *Models) ChatWith(ctx context.Context, model string, msgs []Message, tools []Tool, jsonOut bool, o Opts) (Message, error) {
 	if m == nil || m.URL == "" {
 		return Message{}, ErrNoModels
 	}
@@ -99,6 +110,14 @@ func (m *Models) Chat(ctx context.Context, model string, msgs []Message, tools [
 	}
 	if jsonOut {
 		body["response_format"] = map[string]string{"type": "json_object"}
+	}
+	if o.MaxTokens > 0 {
+		body["max_tokens"] = o.MaxTokens
+	}
+	if o.NoThink {
+		// llama.cpp (via Argos) passes this to the chat template; Qwen3 and
+		// similar models then skip their reasoning block.
+		body["chat_template_kwargs"] = map[string]any{"enable_thinking": false}
 	}
 	b, _ := json.Marshal(body)
 	if m.Timeout > 0 {
@@ -142,6 +161,11 @@ func (m *Models) Chat(ctx context.Context, model string, msgs []Message, tools [
 // First tries each model in order and returns the first answer, with the
 // model that gave it.
 func (m *Models) First(ctx context.Context, models []string, msgs []Message, tools []Tool, jsonOut bool) (Message, string, error) {
+	return m.FirstWith(ctx, models, msgs, tools, jsonOut, Opts{})
+}
+
+// FirstWith is First with limits on the answer.
+func (m *Models) FirstWith(ctx context.Context, models []string, msgs []Message, tools []Tool, jsonOut bool, o Opts) (Message, string, error) {
 	if m != nil && !m.Switch.On() {
 		return Message{}, "", ErrModelsOff
 	}
@@ -150,7 +174,7 @@ func (m *Models) First(ctx context.Context, models []string, msgs []Message, too
 		if name == "" {
 			continue
 		}
-		msg, err := m.Chat(ctx, name, msgs, tools, jsonOut)
+		msg, err := m.ChatWith(ctx, name, msgs, tools, jsonOut, o)
 		if err == nil {
 			return msg, name, nil
 		}

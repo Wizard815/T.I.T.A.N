@@ -21,6 +21,14 @@ models:
 # off everywhere; heal: false on a service turns it off for that one.
 # heal: true
 
+# A service has to stay down this long before T.I.T.A.N looks at it, so
+# restarts, updates and recreates never reach the model. Default 3m.
+# heal_wait: 3m
+
+# Fine to be down (kept just in case): the card shows it, but no alert, no
+# fix and no model call. Service id, name or container name.
+# down_ok: [omi-audio]
+
 # titan-hands is the only thing that can change anything.
 hands:
   url: http://titan-hands:8111
