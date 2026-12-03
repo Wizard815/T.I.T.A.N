@@ -56,11 +56,14 @@ type App struct {
 	// Recheck is how long T.I.T.A.N waits after a fix, or after a service
 	// goes down, before checking again (30 s when 0). Labs set it shorter.
 	Recheck time.Duration
-	recheck time.Duration // tests
-	wg      sync.WaitGroup
-	healMu  sync.Mutex
-	healed  map[string]time.Time // service id -> when T.I.T.A.N last looked at it by itself
-	room    room
+	// HealEvery is how often T.I.T.A.N may heal one service by itself (an
+	// hour when 0). Labs that run a month in an hour set it shorter.
+	HealEvery time.Duration
+	recheck   time.Duration // tests
+	wg        sync.WaitGroup
+	healMu    sync.Mutex
+	healed    map[string]time.Time // service id -> when T.I.T.A.N last looked at it by itself
+	room      room
 }
 
 var labels = map[string]string{
@@ -531,6 +534,14 @@ func (a *App) wait() time.Duration {
 	return 30 * time.Second
 }
 
+// healEvery is the shortest time between two heals of one service.
+func (a *App) healEvery() time.Duration {
+	if a.HealEvery > 0 {
+		return a.HealEvery
+	}
+	return time.Hour
+}
+
 // later re-checks a service after a fix has had time to work.
 func (a *App) later(s config.Service) {
 	d := a.wait()
@@ -575,7 +586,7 @@ func (a *App) respond(s config.Service) {
 		a.healed = map[string]time.Time{}
 	}
 	t, again := a.healed[s.ID]
-	again = again && time.Since(t) < time.Hour
+	again = again && time.Since(t) < a.healEvery()
 	a.healMu.Unlock()
 	if again {
 		a.post(ctx, s.ID, "Still down. T.I.T.A.N already looked at it this hour, so it's left for "+a.OwnerName+".")

@@ -854,6 +854,22 @@ func TestTitan_SelfHealStartsWhatWentDownOnceAnHour(t *testing.T) {
 		t.Fatalf("second heal within the hour: %v", got)
 	}
 
+	// A shorter HealEvery (TITAN_HEAL_EVERY, for labs) lets it heal again sooner.
+	w.app.HealEvery = 10 * time.Millisecond
+	time.Sleep(20 * time.Millisecond)
+	set(true)
+	w.app.Runner.Round(ctx)
+	w.app.Wait()
+	before = len(w.docker.got())
+	set(false)
+	w.app.Runner.Round(ctx)
+	w.app.Wait()
+	if got := w.docker.got()[before:]; len(got) != 1 || got[0] != "start minecraft" {
+		t.Fatalf("after HealEvery it should heal again: %v", got)
+	}
+	w.app.HealEvery = 0
+	before = len(w.docker.got())
+
 	// heal: false turns it off.
 	off := false
 	w.app.Cfg.Heal = &off

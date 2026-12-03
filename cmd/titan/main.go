@@ -202,6 +202,9 @@ func serve(cfgPath, dataPath string, d *db.DB, a *auth.Auth) error {
 	if d, err := time.ParseDuration(os.Getenv("TITAN_RECHECK")); err == nil && d > 0 {
 		app.Recheck = d // a lab or demo running faster than real time
 	}
+	if d, err := time.ParseDuration(os.Getenv("TITAN_HEAL_EVERY")); err == nil && d > 0 {
+		app.HealEvery = d
+	}
 	app.Agent = &agent.Agent{Models: models, Guard: cfg.Models.Guard, Helper: cfg.Models.Agent, Fallback: cfg.Models.Fallback, Tools: app, Owner: app.OwnerName, Plain: cfg.Style == "plain"}
 	if rk := cfg.Models.Ranker; rk != nil && rk.Model != "" {
 		url := rk.URL
