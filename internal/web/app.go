@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/wizard815/titan/internal/agent"
 	"github.com/wizard815/titan/internal/auth"
@@ -534,6 +535,21 @@ func (a *App) wait() time.Duration {
 	return 30 * time.Second
 }
 
+// healWindow says the heal window in words: "this hour", or "in the last 2m".
+func healWindow(d time.Duration) string {
+	if d == time.Hour {
+		return "this hour"
+	}
+	w := d.String() // 2m0s, 1m30s, 3h0m0s
+	if strings.HasSuffix(w, "m0s") {
+		w = strings.TrimSuffix(w, "0s")
+	}
+	if strings.HasSuffix(w, "h0m") {
+		w = strings.TrimSuffix(w, "0m")
+	}
+	return "in the last " + w
+}
+
 // healEvery is the shortest time between two heals of one service.
 func (a *App) healEvery() time.Duration {
 	if a.HealEvery > 0 {
@@ -589,8 +605,9 @@ func (a *App) respond(s config.Service, down time.Time) {
 	again = again && time.Since(t) < a.healEvery()
 	a.healMu.Unlock()
 	if again {
-		a.post(ctx, s.ID, "Still down. T.I.T.A.N already looked at it this hour, so it's left for "+a.OwnerName+".")
-		a.hook(ctx, "needs_owner", s, r.Detail, "Still down after T.I.T.A.N looked at it earlier this hour.")
+		when := healWindow(a.healEvery())
+		a.post(ctx, s.ID, "Still down. T.I.T.A.N already looked at it "+when+", so it's left for "+a.OwnerName+".")
+		a.hook(ctx, "needs_owner", s, r.Detail, "Still down after T.I.T.A.N looked at it "+when+".")
 		return
 	}
 	a.healMu.Lock()
@@ -881,15 +898,37 @@ func (a *App) Named(u agent.User, text string) []string {
 }
 
 // names says whether text mentions s by id, name, container or AMP instance.
+// A word of four letters or more that starts one of them counts too, so a
+// nickname finds its service ("comfy" is comfyui, "jelly" is Jellyfin).
 func names(s config.Service, text string) bool {
 	text = strings.ToLower(text)
-	for _, w := range []string{s.ID, s.Name, s.Container, s.AMP} {
+	all := []string{s.ID, s.Name, s.Container, s.AMP}
+	for _, w := range all {
 		if w = strings.ToLower(w); len(w) >= 3 && strings.Contains(text, w) {
 			return true
 		}
 	}
+	for _, said := range strings.FieldsFunc(text, notLetter) {
+		if len(said) < 4 || commonWord[said] {
+			continue
+		}
+		for _, w := range all {
+			for _, part := range strings.FieldsFunc(strings.ToLower(w), notLetter) {
+				if len(part) > len(said) && strings.HasPrefix(part, said) {
+					return true
+				}
+			}
+		}
+	}
 	return false
 }
+
+func notLetter(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }
+
+// commonWord are words people say about any service; they never name one.
+var commonWord = map[string]bool{"down": true, "work": true, "working": true, "load": true, "loading": true, "fix": true,
+	"help": true, "please": true, "again": true, "home": true, "file": true, "files": true, "photo": true, "with": true,
+	"that": true, "this": true, "from": true, "have": true, "what": true, "when": true, "will": true, "server": true, "service": true}
 
 var builtinSkills = sync.OnceValue(func() skills.Set { s, _ := skills.Load(""); return s })
 

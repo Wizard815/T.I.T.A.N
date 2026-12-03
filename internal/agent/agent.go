@@ -349,6 +349,16 @@ func (a *Agent) Ask(ctx context.Context, u User, text string) Turn {
 			t.Calls = append(t.Calls, "read_skill "+n+" (given)")
 		}
 	}
+	// The services the message names (nicknames too), with the board as it
+	// is now: small and thinking models often skip status and ask "which
+	// one?" about a service that is plainly down (seen in the hive lab with
+	// "comfy is down again").
+	if named := a.Tools.Named(u, text); len(named) > 0 {
+		if st, err := a.Tools.Status(ctx, u); err == nil {
+			sys += "\n\nThey are asking about: " + strings.Join(named, ", ") + ". Status right now (already called for you; call it again only to refresh):\n" + st
+			t.Calls = append(t.Calls, "status (given)")
+		}
+	}
 	msgs := []Message{{Role: "system", Content: sys}}
 	msgs = append(msgs, a.past(u.key())...)
 	msgs = append(msgs, Message{Role: "user", Content: text})

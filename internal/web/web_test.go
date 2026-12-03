@@ -902,6 +902,29 @@ func TestTitan_SelfHealStartsWhatWentDownOnceAnHour(t *testing.T) {
 	}
 }
 
+func TestTitan_HealWindowInWords(t *testing.T) {
+	for d, want := range map[time.Duration]string{time.Hour: "this hour", 2 * time.Minute: "in the last 2m",
+		90 * time.Second: "in the last 1m30s", 3 * time.Hour: "in the last 3h"} {
+		if got := healWindow(d); got != want {
+			t.Errorf("%s: %q, want %q", d, got, want)
+		}
+	}
+}
+
+func TestTitan_NicknamesNameTheirService(t *testing.T) {
+	s := config.Service{ID: "images", Name: "Image maker", Container: "comfyui"}
+	for _, text := range []string{"comfy is down again lol", "the image maker is broken", "comfyui?"} {
+		if !names(s, text) {
+			t.Errorf("%q should name the image maker", text)
+		}
+	}
+	for _, text := range []string{"is it down?", "help please", "the server is slow"} {
+		if names(s, text) {
+			t.Errorf("%q names no service", text)
+		}
+	}
+}
+
 func TestTitan_PlaybooksComeWithTheServiceNamed(t *testing.T) {
 	w := newWorld(t)
 	friend := agent.User{Name: "alex", Role: "friend"}
