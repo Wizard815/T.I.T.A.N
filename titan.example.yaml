@@ -25,6 +25,10 @@ models:
 hands:
   url: http://titan-hands:8111
   token_env: TITAN_HANDS_TOKEN
+  # titan-hands on other PCs (deploy/remote-hands). They dial home, so the
+  # other PC opens no port. A service there says host: pc2.
+  remotes: []
+  #  - {name: pc2, token_env: TITAN_HANDS_PC2_TOKEN}
 
 notify:
   ntfy_url: ""              # e.g. http://odysseus-ntfy-1/titan (your Odysseus ntfy) for a ping when something needs you

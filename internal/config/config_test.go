@@ -70,3 +70,24 @@ func TestConfig_DependsOnAndInfo(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestConfig_RemoteHands(t *testing.T) {
+	ok := "hands: {remotes: [{name: pc2, token_env: TITAN_HANDS_PC2_TOKEN}]}\nservices: [{id: llama, container: llama, host: pc2, check: {container: true}, actions: [restart_service]}]"
+	c, err := Parse([]byte(ok))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Services[0].Host != "pc2" {
+		t.Fatalf("host: %q", c.Services[0].Host)
+	}
+	for _, tc := range []struct{ y, want string }{
+		{"services: [{id: a, container: a, host: pc2}]", "isn't in hands.remotes"},
+		{"hands: {remotes: [{name: PC2, token_env: X}]}", "lower case"},
+		{"hands: {remotes: [{name: pc2}]}", "needs token_env"},
+		{"hands: {remotes: [{name: pc2, token_env: A}, {name: pc2, token_env: B}]}", "twice"},
+	} {
+		if _, err := Parse([]byte(tc.y)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v", tc.y, err)
+		}
+	}
+}

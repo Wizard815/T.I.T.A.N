@@ -1,0 +1,22 @@
+# titan-hands on another PC (e.g. the second GPU box). It dials home to titan
+# for work, so it publishes no port. Its own allowlist decides what it may do.
+#
+#   TITAN_HOME=http://192.168.20.5:8130 TITAN_HANDS_TOKEN=... \
+#   TITAN_HANDS_CONTAINERS="argos-node:restart:logs llamacpp" \
+#   docker compose -f deploy/remote-hands/compose.yaml up -d --build
+#
+# On titan, list it under hands.remotes with the env var that holds the same token.
+services:
+  titan-hands:
+    image: titan:latest
+    build: ../..
+    container_name: titan-hands
+    entrypoint: ["/titan-hands"]
+    restart: unless-stopped
+    environment:
+      TITAN_HANDS_HOME: ${TITAN_HOME:?set TITAN_HOME to titan's address, e.g. http://192.168.20.5:8130}
+      TITAN_HANDS_TOKEN: ${TITAN_HANDS_TOKEN:?set TITAN_HANDS_TOKEN, this PC's own token (openssl rand -hex 32)}
+      TITAN_HANDS_CONTAINERS: ${TITAN_HANDS_CONTAINERS:-}
+      TITAN_HANDS_PER_HOUR: ${TITAN_HANDS_PER_HOUR:-6}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock

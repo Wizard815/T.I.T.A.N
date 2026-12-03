@@ -360,6 +360,9 @@ type Client struct {
 	URL   string
 	Token string
 	HTTP  *http.Client
+
+	// Remotes are titan-hands on other PCs that dial home (see remote.go).
+	Remotes *Remotes
 }
 
 var ErrNoHands = errors.New("titan-hands isn't set up, so T.I.T.A.N can only look, not fix (set hands.url and TITAN_HANDS_TOKEN)")

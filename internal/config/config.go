@@ -142,6 +142,15 @@ type Ranker struct {
 type Hands struct {
 	URL      string `yaml:"url"`
 	TokenEnv string `yaml:"token_env"`
+	// Remotes are titan-hands on other PCs. They dial home to titan, so the
+	// other PC opens no port. A service on one says host: <name>.
+	Remotes []RemoteHands `yaml:"remotes"`
+}
+
+// RemoteHands is a titan-hands on another PC.
+type RemoteHands struct {
+	Name     string `yaml:"name"`      // e.g. pc2; services name it in host:
+	TokenEnv string `yaml:"token_env"` // env var with its own token, the same on that PC
 }
 
 type Notify struct {
@@ -181,6 +190,7 @@ type Service struct {
 	Person    string   `yaml:"person"`   // personal: only this account (and the owner) sees it
 	FixBy     string   `yaml:"fix_by"`   // who may ask for fixes; default = audience
 	Container string   `yaml:"container"`
+	Host      string   `yaml:"host"`       // the PC it runs on: a hands.remotes name; empty = the main titan-hands
 	AMP       string   `yaml:"amp"`        // an AMP instance name (game servers); start/restart go through AMP, not Docker
 	Sync      string   `yaml:"sync"`       // sync job name known to titan-hands
 	DependsOn []string `yaml:"depends_on"` // service ids; when one is down, this card says so
@@ -321,6 +331,24 @@ func Parse(b []byte) (*Config, error) {
 	}
 	if c.Hands.TokenEnv == "" {
 		c.Hands.TokenEnv = "TITAN_HANDS_TOKEN"
+	}
+	remotes := map[string]bool{}
+	for i, r := range c.Hands.Remotes {
+		if !hostName.MatchString(r.Name) {
+			return nil, fmt.Errorf("hands.remotes[%d]: name %q must be lower case letters, digits, - or _", i, r.Name)
+		}
+		if remotes[r.Name] {
+			return nil, fmt.Errorf("hands.remotes: %s is listed twice", r.Name)
+		}
+		if r.TokenEnv == "" {
+			return nil, fmt.Errorf("hands.remotes %s needs token_env (the env var with its token)", r.Name)
+		}
+		remotes[r.Name] = true
+	}
+	for _, s := range c.Services {
+		if s.Host != "" && !remotes[s.Host] {
+			return nil, fmt.Errorf("service %s: host %q isn't in hands.remotes", s.ID, s.Host)
+		}
 	}
 	switch c.Kuma.Kind {
 	case "":
@@ -545,3 +573,6 @@ func (s *Service) Allows(role, name, a string) bool {
 	}
 	return AtLeast(role, s.FixBy)
 }
+
+// hostName is a remote titan-hands' name.
+var hostName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)

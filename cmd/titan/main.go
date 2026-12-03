@@ -166,6 +166,17 @@ func serve(cfgPath, dataPath string, d *db.DB, a *auth.Auth) error {
 	if hd.URL != "" && hd.Token == "" {
 		return fmt.Errorf("hands.url is set but %s is empty: set the same token in both containers", cfg.Hands.TokenEnv)
 	}
+	if len(cfg.Hands.Remotes) > 0 {
+		toks := map[string]string{}
+		for _, r := range cfg.Hands.Remotes {
+			toks[r.Name] = os.Getenv(r.TokenEnv)
+		}
+		rm, err := hands.NewRemotes(toks)
+		if err != nil {
+			return fmt.Errorf("%w (set it in %s)", err, "the env var named by token_env")
+		}
+		hd.Remotes = rm
+	}
 	models := &agent.Models{URL: cfg.Argos.URL, HTTP: &http.Client{}, Timeout: cfg.Argos.Timeout.D()}
 	if cfg.Argos.APIKeyEnv != "" {
 		models.APIKey = os.Getenv(cfg.Argos.APIKeyEnv)

@@ -15,14 +15,20 @@
 //	TITAN_HANDS_PROC, TITAN_HANDS_SYS  where the host's /proc and /sys are (default /proc, /sys)
 //	DOCKER_SOCK             default /var/run/docker.sock
 //	TITAN_HANDS_ADDR        default :8111
+//	TITAN_HANDS_HOME        on another PC: titan's address, e.g. http://192.168.20.5:8130.
+//	                        This hands then dials home for work and opens no port;
+//	                        TITAN_HANDS_TOKEN is its own token, the one titan's hands.remotes names.
 package main
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/wizard815/titan/internal/hands"
@@ -67,12 +73,21 @@ func main() {
 	for n := range cs {
 		names = append(names, n)
 	}
+	if home := os.Getenv("TITAN_HANDS_HOME"); home != "" {
+		slog.Info("titan-hands is up on a remote PC, dialing home", "home", home, "containers", names, "syncs", len(ss))
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		hands.Dial(ctx, home, tok, version, s)
+		return
+	}
 	slog.Info("titan-hands is up", "addr", addr, "containers", names, "syncs", len(ss), "amp", amp != nil)
 	srv := &http.Server{Addr: addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	if err := srv.ListenAndServe(); err != nil {
 		fail(err.Error())
 	}
 }
+
+var version = "dev"
 
 func fail(msg string) {
 	fmt.Fprintln(os.Stderr, "titan-hands:", msg)

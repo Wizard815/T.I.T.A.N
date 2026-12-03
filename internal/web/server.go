@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"github.com/wizard815/titan/internal/hands"
 	"io"
 	"net"
 	"net/http"
@@ -54,6 +55,19 @@ func (a *App) Handler() http.Handler {
 		w.Write(page)
 	})
 	m.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok\n")) })
+	// remote titan-hands (other PCs) dial in here with their own tokens
+	if a.Hands != nil && a.Hands.Remotes != nil {
+		rh := a.Hands.Remotes.Handler()
+		m.Handle("GET /api/hands/poll", rh)
+		m.Handle("POST /api/hands/result/{id}", rh)
+	}
+	m.Handle("GET /api/owner/hands", a.signedIn(config.Owner, func(w http.ResponseWriter, r *http.Request) {
+		var remotes []hands.RemoteStatus
+		if a.Hands != nil {
+			remotes = a.Hands.Remotes.Status()
+		}
+		writeJSON(w, 200, map[string]any{"main": a.Hands != nil && a.Hands.URL != "", "remotes": remotes})
+	}))
 
 	lim := &limiter{}
 	m.HandleFunc("POST /api/login", a.login(lim))

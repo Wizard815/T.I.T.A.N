@@ -58,6 +58,21 @@ These are read-only API calls with keys from env vars, set up per app: `info:` o
 
 `link: http://...` on any service in `titan.yaml` adds the same Open button.
 
+## 5. Another PC
+
+A second PC gets its own titan-hands that dials home. It holds that PC's Docker socket and its own allowlist, opens no port, and titan sends it work over its poll.
+
+1. On titan: add `hands.remotes: [{name: pc2, token_env: TITAN_HANDS_PC2_TOKEN}]` and put a long random token in that env var.
+2. On the other PC: `deploy/remote-hands/compose.yaml` with `TITAN_HOME` (titan's address), the same token as `TITAN_HANDS_TOKEN`, and `TITAN_HANDS_CONTAINERS` (what it may touch there).
+3. Give that PC's services `host: pc2`. Checks, logs and fixes for them go to pc2's hands. Its allowlist and hourly limit apply there, whatever titan asks.
+
+What goes wrong:
+
+- **"the titan-hands on pc2 isn't connected"**: it hasn't polled in 45 seconds. Check its container and that it can reach `TITAN_HOME`. Its log says "can't reach titan" with the reason.
+- **"Wrong token for a remote titan-hands"** in its log: the two tokens differ.
+- `GET /api/owner/hands` shows each remote, online or not, and its last poll.
+- Found containers (`discover:`) are read from the main hands only, not from remotes yet.
+
 ## What's not connected (yet)
 
 - **Argos's system monitor** sees only Argos's own box (CPU, GPUs). T.I.T.A.N can show GPU numbers from `GET /api/gpu/latest` with a `json` info line, but that's not a source of containers.

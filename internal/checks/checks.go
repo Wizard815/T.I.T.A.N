@@ -346,7 +346,7 @@ func (r *Runner) check(ctx context.Context, s config.Service, mons map[string]Mo
 		}
 		return done(true, "Answering")
 	case c.Container:
-		rep, err := r.Hands.Do(ctx, hands.OpState, s.Container)
+		rep, err := r.Hands.DoOn(ctx, s.Host, hands.OpState, s.Container)
 		if err != nil {
 			return done(false, err.Error())
 		}
@@ -367,7 +367,7 @@ func (r *Runner) check(ctx context.Context, s config.Service, mons map[string]Mo
 		}
 		return done(true, d)
 	case c.AMP:
-		rep, err := r.Hands.Do(ctx, hands.OpAMPState, s.AMP)
+		rep, err := r.Hands.DoOn(ctx, s.Host, hands.OpAMPState, s.AMP)
 		if err != nil {
 			return done(false, err.Error())
 		}

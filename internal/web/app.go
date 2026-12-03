@@ -325,7 +325,7 @@ func (a *App) Problems(ctx context.Context, u agent.User, id string) (string, er
 }
 
 func (a *App) logs(ctx context.Context, s config.Service) ([]string, error) {
-	rep, err := a.Hands.Do(ctx, hands.OpLogs, s.Container)
+	rep, err := a.Hands.DoOn(ctx, s.Host, hands.OpLogs, s.Container)
 	if err != nil {
 		return nil, err
 	}
@@ -500,14 +500,14 @@ func (a *App) run(ctx context.Context, s config.Service, action string) (string,
 			op = map[string]string{config.ActStart: hands.OpAMPStart, config.ActRestart: hands.OpAMPRestart}[action]
 			target = s.AMP
 		}
-		rep, err := a.Hands.Do(ctx, op, target)
+		rep, err := a.Hands.DoOn(ctx, s.Host, op, target)
 		if err != nil {
 			return "", err
 		}
 		a.later(s)
 		return rep.Message + " I'll check it again in a moment.", nil
 	case config.ActSync:
-		rep, err := a.Hands.Do(ctx, hands.OpSync, s.Sync)
+		rep, err := a.Hands.DoOn(ctx, s.Host, hands.OpSync, s.Sync)
 		if err != nil {
 			return "", err
 		}
