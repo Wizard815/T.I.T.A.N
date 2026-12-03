@@ -64,6 +64,7 @@ type App struct {
 	wg        sync.WaitGroup
 	healMu    sync.Mutex
 	healed    map[string]time.Time // service id -> when T.I.T.A.N last looked at it by itself
+	upAt      map[string]time.Time // service id -> when the board last saw it come back
 	room      room
 }
 
@@ -662,6 +663,28 @@ func (a *App) respond(s config.Service, down time.Time) {
 	a.post(ctx, s.ID, fmt.Sprintf("T.I.T.A.N looked: %s It tried to %s by itself: %s", res.Why, lowerFirst(proposalLabel(res.Fix, s.Name)), msg))
 	a.event(ctx, "action", map[string]any{"who": "titan", "role": "titan", "service": s.ID, "action": res.Fix, "state": state, "result": msg, "via": "heal"})
 	a.hook(ctx, "self_fix", s, r.Detail, res.Why+" Tried to "+lowerFirst(proposalLabel(res.Fix, s.Name))+": "+msg)
+
+	// Did it work? A service that crashes again the moment it starts never
+	// changes state on the board, so nothing else would notice: T.I.T.A.N
+	// started it once and then said nothing (seen in the hive lab).
+	fixed := time.Now()
+	time.Sleep(2 * a.wait())
+	if a.upSince(s.ID, fixed) || a.quiet(ctx, s.ID) {
+		return // it came back (a new outage gets its own look)
+	}
+	if r2 := a.Runner.CheckOne(ctx, s); !r2.OK {
+		why := "Still down: " + lowerFirst(proposalLabel(res.Fix, s.Name)) + " didn't bring it back."
+		a.post(ctx, s.ID, why+" Left for "+a.OwnerName+".")
+		a.note(ctx, "needs_owner", "titan", s.Name+": "+why)
+		a.hook(ctx, "needs_owner", s, r2.Detail, why)
+	}
+}
+
+// upSince says whether the board saw a service up after t.
+func (a *App) upSince(id string, t time.Time) bool {
+	a.healMu.Lock()
+	defer a.healMu.Unlock()
+	return a.upAt[id].After(t)
 }
 
 // quiet says whether the owner has asked T.I.T.A.N to leave id (or
@@ -742,6 +765,12 @@ func (a *App) OnChange(s config.Service, r db.Result) {
 	}
 	a.event(ctx, "state", map[string]any{"service": s.ID, "name": s.Name, "ok": r.OK, "detail": r.Detail, "cause": cause})
 	if r.OK {
+		a.healMu.Lock()
+		if a.upAt == nil {
+			a.upAt = map[string]time.Time{}
+		}
+		a.upAt[s.ID] = time.Now()
+		a.healMu.Unlock()
 		a.post(ctx, s.ID, "Back up: "+r.Detail)
 		a.DB.ClearWorking(ctx, s.ID)
 	} else if cause != "" {

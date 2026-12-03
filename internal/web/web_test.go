@@ -136,6 +136,7 @@ type fakeDocker struct {
 	mu      sync.Mutex
 	posts   []string
 	running map[string]bool
+	crashes map[string]bool // dies again the moment it starts
 }
 
 func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -167,7 +168,7 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Write(b.Bytes())
 	case r.Method == "POST":
 		f.posts = append(f.posts, op+" "+name)
-		f.running[name] = true
+		f.running[name] = !f.crashes[name]
 		w.WriteHeader(204)
 	default:
 		w.WriteHeader(404)
@@ -899,6 +900,35 @@ func TestTitan_SelfHealStartsWhatWentDownOnceAnHour(t *testing.T) {
 	w.app.Wait()
 	if got := w.docker.got()[before:]; len(got) != 0 {
 		t.Fatalf("heal: false still fixed it: %v", got)
+	}
+}
+
+func TestTitan_SelfHealThatDidntWorkTellsTheOwner(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.argos.reply = func(string, map[string]any) (int, map[string]any) {
+		return 200, text(`{"fix":"start_service","why":"It stopped by itself."}`)
+	}
+	w.docker.mu.Lock()
+	w.docker.running["minecraft"] = true
+	w.docker.mu.Unlock()
+	w.app.Runner.Round(ctx)
+	w.app.Wait()
+	// It crashes, and again the moment it is started: the board never sees
+	// it up, so nothing changes state after the self-heal.
+	w.docker.mu.Lock()
+	w.docker.running["minecraft"] = false
+	w.docker.crashes = map[string]bool{"minecraft": true}
+	w.docker.mu.Unlock()
+	w.app.Runner.Round(ctx)
+	w.app.Wait()
+	ups, _ := w.app.DB.Updates(ctx, "minecraft", 10)
+	told := false
+	for _, u := range ups {
+		told = told || strings.Contains(u.Text, "didn't bring it back")
+	}
+	if !told {
+		t.Fatalf("a self-heal that didn't work should be left for the owner, and say so: %+v", ups)
 	}
 }
 
