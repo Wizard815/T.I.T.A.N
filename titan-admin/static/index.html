@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Titan-Admin</title>
+<style>
+:root{color-scheme:light dark;--bg:#0f1115;--fg:#e6e6e6;--mut:#8b93a1;--card:#171a21;--line:#262b35;--acc:#5aa9ff;
+  --ok:#3fb950;--warn:#d29922;--bad:#f85149;--s1:#5aa9ff;--s2:#f0883e;--s3:#a371f7;--s4:#3fb950}
+@media (prefers-color-scheme:light){:root{--bg:#f4f5f7;--fg:#16181d;--mut:#5b6270;--card:#fff;--line:#e3e6eb;--acc:#1f6fd6;
+  --ok:#1a7f37;--warn:#9a6700;--bad:#cf222e;--s1:#1f6fd6;--s2:#c4581b;--s3:#7a3fd1;--s4:#1a7f37}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,-apple-system,Segoe UI,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:baseline;padding:14px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:2}
+header h1{margin:0;font-size:18px}header .m{color:var(--mut);font-size:13px}header a{margin-left:auto;color:var(--mut);font-size:13px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:14px;padding:14px 18px 40px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-width:0}
+.card h2{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);display:flex;justify-content:space-between}
+.wide{grid-column:1/-1}.big{font-size:26px;font-weight:600}.mut{color:var(--mut)}.sm{font-size:12px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 12px}.kv span:nth-child(odd){color:var(--mut)}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
+.row{display:grid;grid-template-columns:110px 1fr 90px;gap:8px;align-items:center;margin:4px 0}
+.cores{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:4px;margin-top:8px}
+.core{font-size:11px;text-align:center}.core .bar{height:24px;display:flex;align-items:flex-end}.core .bar i{width:100%}
+table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;color:var(--mut);font-weight:500;border-bottom:1px solid var(--line);padding:4px 6px;white-space:nowrap}
+td{padding:4px 6px;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:280px}
+tr.click{cursor:pointer}tr.click:hover{background:var(--line)}
+.pill{display:inline-block;padding:1px 7px;border-radius:9px;font-size:11px;background:var(--line)}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.gpu{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px}.gpu .t{font-size:22px;font-weight:600}
+svg.spark{width:100%;height:56px;display:block}svg.spark text{font-size:10px;fill:var(--mut)}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--mut)}.legend b{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:4px;vertical-align:middle}
+.tabs button{background:none;border:1px solid var(--line);color:inherit;border-radius:6px;padding:2px 8px;font:inherit;font-size:12px;cursor:pointer}
+.tabs button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+dialog{width:min(1000px,94vw);max-height:84vh;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--fg);padding:0}
+dialog header{position:static}dialog pre{margin:0;padding:12px 16px;max-height:70vh;overflow:auto;font:12px ui-monospace,monospace;white-space:pre-wrap}
+#err{display:none;background:var(--bad);color:#fff;padding:6px 18px}
+</style>
+</head>
+<body>
+<header><h1>Titan-Admin</h1><span class="m" id="hdr">connecting…</span><a href="/logout">Sign out</a></header>
+<div id="err"></div>
+<main>
+  <section class="card"><h2>System</h2><div class="kv" id="sys"></div></section>
+  <section class="card"><h2>CPU <span id="cpuT"></span></h2><div class="big" id="cpuPct">–</div><div class="mut sm" id="cpuSub"></div><div class="cores" id="cores"></div></section>
+  <section class="card"><h2>Memory</h2><div id="mem"></div></section>
+  <section class="card wide"><h2>Last 30 minutes</h2>
+    <div class="legend"><span><b style="background:var(--s1)"></b>CPU %</span><span><b style="background:var(--s3)"></b>Memory %</span></div>
+    <svg class="spark" id="spCpu"></svg>
+    <div class="legend"><span><b style="background:var(--s2)"></b>MI50 junction °C</span><span><b style="background:var(--s4)"></b>T400 °C</span></div>
+    <svg class="spark" id="spTemp"></svg>
+    <div class="legend"><span><b style="background:var(--s2)"></b>MI50 W</span><span><b style="background:var(--s4)"></b>T400 W</span><span><b style="background:var(--s1)"></b>CPU W</span></div>
+    <svg class="spark" id="spPow"></svg>
+    <div class="legend"><span><b style="background:var(--s1)"></b>Network in</span><span><b style="background:var(--s2)"></b>Network out</span></div>
+    <svg class="spark" id="spNet"></svg>
+  </section>
+  <section class="card wide"><h2>GPUs</h2><div id="gpus" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px"></div></section>
+  <section class="card"><h2>Fans <span id="fm" class="sm"></span></h2><div id="fans"></div></section>
+  <section class="card"><h2>Storage</h2><div id="mounts"></div><table id="disks" style="margin-top:8px"></table></section>
+  <section class="card"><h2>Network</h2><table id="net"></table></section>
+  <section class="card wide"><h2>Docker <span id="dockSum" class="sm"></span></h2><table id="dock"></table><div class="mut sm">Click a container for its last 200 log lines.</div></section>
+  <section class="card wide"><h2>Processes <span class="tabs"><button id="pCpu" class="on">CPU</button> <button id="pMem">Memory</button></span></h2><table id="procs"></table></section>
+</main>
+<dialog id="logs"><header><h1 id="logTitle" style="font-size:15px"></h1><a href="#" id="logClose">Close</a></header><pre id="logBody"></pre></dialog>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const B = n => { if (n == null) return '–'; const u = ['B','KB','MB','GB','TB']; let i = 0; while (Math.abs(n) >= 1024 && i < 4) { n /= 1024; i++; } return n.toFixed(n >= 100 || i === 0 ? 0 : 1) + ' ' + u[i]; };
+const R = n => n == null ? '–' : B(n) + '/s';
+const f1 = n => n == null ? '–' : (+n).toFixed(1);
+const dur = s => { s = Math.floor(s); const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (d ? d + 'd ' : '') + h + 'h ' + m + 'm'; };
+const tc = (t, warn, bad) => t == null ? '' : t >= bad ? 'bad' : t >= warn ? 'warn' : 'ok';
+const bar = (pct, color) => `<div class="bar"><i style="width:${Math.max(0, Math.min(100, pct || 0))}%;${color ? 'background:' + color : ''}"></i></div>`;
+let procMode = 'cpu', S = null, H = [];
+
+function spark(svg, series, opts = {}) {
+  const el = $(svg), w = el.clientWidth || 600, h = 56, pts = H.length;
+  if (pts < 2) { el.innerHTML = ''; return; }
+  const vals = series.flatMap(s => H.map(r => r[s.i]).filter(v => v != null));
+  let max = opts.max ?? Math.max(1, ...vals), min = opts.min ?? 0;
+  if (opts.max == null) max = max * 1.1;
+  const x = k => k / (pts - 1) * w, y = v => h - 4 - (v - min) / (max - min || 1) * (h - 8);
+  el.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  el.innerHTML = series.map(s => {
+    let d = '', pen = false;
+    H.forEach((r, k) => { const v = r[s.i]; if (v == null) { pen = false; return; } d += (pen ? 'L' : 'M') + x(k).toFixed(1) + ' ' + y(v).toFixed(1); pen = true; });
+    return `<path d="${d}" fill="none" stroke="${s.c}" stroke-width="1.6"/>`;
+  }).join('') + `<text x="2" y="10">${opts.fmt ? opts.fmt(max) : Math.round(max)}</text>`;
+}
+
+function render() {
+  const s = S; if (!s || !s.host) return;
+  $('err').style.display = s.error ? 'block' : 'none'; $('err').textContent = s.error || '';
+  const h = s.host;
+  $('hdr').textContent = `${h.hostname} · up ${dur(h.uptime_s)} · load ${s.cpu.load.join(' ')} · updated ${new Date(s.ts * 1000).toLocaleTimeString()}`;
+  $('sys').innerHTML = [['Host', h.hostname], ['OS', h.os], ['Kernel', h.kernel], ['CPU', h.cpu_model], ['Cores', `${h.cores} cores / ${h.threads} threads`],
+    ['Uptime', dur(h.uptime_s)], ['Users logged in', h.users]].map(([k, v]) => `<span>${k}</span><span>${esc(v)}</span>`).join('');
+  const c = s.cpu, pkg = c.temp.package;
+  $('cpuT').innerHTML = pkg != null ? `<span class="${tc(pkg, 80, 95)}">${f1(pkg)}°C</span>` : '';
+  $('cpuPct').textContent = f1(c.percent) + ' %';
+  const fmax = Math.max(...c.freq_mhz, 0);
+  $('cpuSub').textContent = `package ${c.power_w != null ? f1(c.power_w) + ' W' : '–'} · up to ${fmax} MHz · load ${c.load.join(' / ')}`;
+  $('cores').innerHTML = c.per_core.map((p, i) => `<div class="core">${bar(p)}<div class="mut">${Math.round(p)}%</div><div class="mut">${c.freq_mhz[i] ?? ''}</div></div>`).join('');
+  const m = s.mem;
+  $('mem').innerHTML = `<div class="row"><span>RAM</span>${bar(m.percent)}<span class="sm">${B(m.used)} / ${B(m.total)}</span></div>
+    <div class="row"><span>Swap</span>${bar(m.swap_percent, 'var(--s3)')}<span class="sm">${B(m.swap_used)} / ${B(m.swap_total)}</span></div>
+    <div class="mut sm">${B(m.available)} available · ${B(m.cached)} cache</div>`;
+  $('gpus').innerHTML = s.gpus.map(g => {
+    const temps = Object.entries(g.temps || {}).map(([k, v]) => `<div><div class="mut sm">${esc(k)}</div><div class="t ${tc(v, k === 'mem' ? 80 : 85, k === 'mem' ? 90 : 95)}">${f1(v)}°C</div></div>`).join('');
+    const vram = g.vram_total ? g.vram_used / g.vram_total * 100 : 0;
+    return `<div><div style="display:flex;justify-content:space-between"><b>${esc(g.name)}</b><span class="pill">${esc(g.vendor)} · ${esc(g.link || '')}</span></div>
+      <div class="gpu" style="margin:8px 0">${temps}</div>
+      <div class="row"><span>Busy</span>${bar(g.busy)}<span class="sm">${f1(g.busy)} %</span></div>
+      <div class="row"><span>Power</span>${bar(g.cap_w ? g.power_w / g.cap_w * 100 : 0, 'var(--s2)')}<span class="sm">${f1(g.power_w)} / ${f1(g.cap_w)} W</span></div>
+      <div class="row"><span>VRAM</span>${bar(vram, 'var(--s3)')}<span class="sm">${B(g.vram_used)} / ${B(g.vram_total)}</span></div>
+      <div class="mut sm">core ${g.sclk_mhz ?? '–'} MHz · memory ${g.mclk_mhz ?? '–'} MHz${g.fan_pct != null ? ' · fan ' + g.fan_pct + '%' : ''}${g.vbios ? ' · vBIOS ' + esc(g.vbios) : ''}${g.driver ? ' · driver ' + esc(g.driver) : ''}</div></div>`;
+  }).join('') || '<div class="mut">No GPUs found.</div>';
+  const fm = s.fan_monitor;
+  $('fm').innerHTML = fm ? `Fan Monitor: <span class="pill">${esc(fm.phase)}</span> ${fm.floor_pct ? 'floor ' + fm.floor_pct + '%' : ''} ${fm.guard ? '· guard armed' : ''}` : '';
+  const maxRpm = Math.max(3000, ...s.fans.map(f => f.rpm));
+  $('fans').innerHTML = s.fans.map(f => `<div class="row"><span title="${esc(f.chip)}">${esc(f.name)}</span>${bar(f.rpm / maxRpm * 100, f.mode === 'manual' ? 'var(--s2)' : '')}<span class="sm">${f.rpm} rpm${f.duty != null ? ' · ' + f.duty + '%' : ''}</span></div>`).join('')
+    + '<div class="mut sm">Orange = held by Fan Monitor, blue = the board\'s own curve.</div>';
+  const st = s.storage;
+  $('mounts').innerHTML = st.mounts.map(x => `<div class="row"><span>${esc(x.mount)}</span>${bar(x.percent, x.percent > 90 ? 'var(--bad)' : x.percent > 80 ? 'var(--warn)' : '')}<span class="sm">${B(x.used)} / ${B(x.total)}</span></div>`).join('');
+  const temps = Object.values(st.temps);
+  $('disks').innerHTML = '<tr><th>Disk</th><th>Model</th><th>Size</th><th>Read</th><th>Write</th><th>Busy</th></tr>' +
+    Object.entries(st.devices).map(([d, v]) => { const io = st.io[d] || {}; return `<tr><td>${esc(d)}</td><td>${esc(v.model)}</td><td>${B(v.size)}</td><td>${R(io.read_bps)}</td><td>${R(io.write_bps)}</td><td>${io.busy_pct != null ? io.busy_pct + '%' : '–'}</td></tr>`; }).join('')
+    + (temps.length ? `<tr><td colspan="6" class="mut">NVMe temperature ${temps.map(f1).join(', ')} °C</td></tr>` : '');
+  $('net').innerHTML = '<tr><th>Port</th><th>Address</th><th>Link</th><th>In</th><th>Out</th></tr>' +
+    s.net.map(n => `<tr><td>${esc(n.name)}</td><td>${esc(n.ip)}</td><td class="${n.up ? 'ok' : 'mut'}">${n.up ? (n.speed_mbps ? (n.speed_mbps >= 1000 ? n.speed_mbps / 1000 + 'G' : n.speed_mbps + 'M') : 'up') : 'down'}</td><td>${R(n.rx_bps)}</td><td>${R(n.tx_bps)}</td></tr>`).join('');
+  const d = s.docker || {};
+  $('dockSum').textContent = d.error ? 'error: ' + d.error : `${d.running ?? '–'} running of ${d.total ?? '–'} · ${d.images ?? '–'} images · Docker ${d.version ?? ''}`;
+  $('dock').innerHTML = '<tr><th>Container</th><th>State</th><th>CPU</th><th>Memory</th><th>Ports</th><th>Project</th><th>Image</th></tr>' +
+    (d.containers || []).map(x => { const health = /unhealthy/.test(x.status) ? 'bad' : /healthy/.test(x.status) ? 'ok' : x.state === 'running' ? '' : 'mut';
+      return `<tr class="click" data-id="${esc(x.id)}" data-name="${esc(x.name)}"><td><b>${esc(x.name)}</b></td><td class="${health}">${esc(x.status)}</td><td>${x.cpu != null ? f1(x.cpu) + '%' : ''}</td><td>${x.mem != null ? B(x.mem) : ''}</td><td>${esc(x.ports.join(', '))}</td><td class="mut">${esc(x.project)}</td><td class="mut">${esc(x.image)}</td></tr>`; }).join('');
+  const P = s.procs, rows = procMode === 'cpu' ? P.by_cpu : P.by_mem;
+  $('procs').innerHTML = `<tr><th>PID</th><th>Name</th><th>User</th><th>CPU</th><th>Memory</th><th>Command (${P.count} processes)</th></tr>` +
+    rows.map(p => `<tr><td>${p.pid}</td><td>${esc(p.name)}</td><td class="mut">${esc(p.user)}</td><td>${f1(p.cpu)}%</td><td>${B(p.rss)}</td><td class="mut" title="${esc(p.cmd)}">${esc(p.cmd)}</td></tr>`).join('');
+  spark('spCpu', [{i: 1, c: 'var(--s1)'}, {i: 2, c: 'var(--s3)'}], {max: 100});
+  spark('spTemp', [{i: 3, c: 'var(--s2)'}, {i: 5, c: 'var(--s4)'}], {max: 110, min: 20});
+  spark('spPow', [{i: 4, c: 'var(--s2)'}, {i: 6, c: 'var(--s4)'}, {i: 7, c: 'var(--s1)'}], {fmt: v => Math.round(v) + ' W'});
+  spark('spNet', [{i: 8, c: 'var(--s1)'}, {i: 9, c: 'var(--s2)'}], {fmt: v => B(v) + '/s'});
+}
+
+async function tick() {
+  try {
+    const r = await fetch('/api/snapshot'); if (r.status === 401) { location = '/login'; return; }
+    S = await r.json();
+    const since = H.length ? H[H.length - 1][0] : 0;
+    const hr = await fetch('/api/history?since=' + since); const add = await hr.json();
+    H = H.concat(add).slice(-900);
+    render();
+  } catch (e) { $('hdr').textContent = 'connection lost, retrying…'; }
+}
+$('pCpu').onclick = () => { procMode = 'cpu'; $('pCpu').classList.add('on'); $('pMem').classList.remove('on'); render(); };
+$('pMem').onclick = () => { procMode = 'mem'; $('pMem').classList.add('on'); $('pCpu').classList.remove('on'); render(); };
+$('dock').onclick = async e => {
+  const tr = e.target.closest('tr.click'); if (!tr) return;
+  $('logTitle').textContent = 'Logs: ' + tr.dataset.name; $('logBody').textContent = 'loading…'; $('logs').showModal();
+  const r = await fetch('/api/logs/' + tr.dataset.id); const j = await r.json();
+  $('logBody').textContent = j.logs ?? j.error; $('logBody').scrollTop = 1e9;
+};
+$('logClose').onclick = e => { e.preventDefault(); $('logs').close(); };
+tick(); setInterval(tick, 2000); window.onresize = render;
+</script>
+</body>
+</html>

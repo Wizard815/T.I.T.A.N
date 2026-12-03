@@ -1,0 +1,50 @@
+# Titan-Admin on codebox: one page with the whole machine, admin only, read-only.
+# Code: /data/apps/titan-admin  Data (password, session key): /data/appdata/titan-admin
+services:
+  titan-admin:
+    build: .
+    image: titan-admin:latest
+    container_name: titan-admin
+    restart: unless-stopped
+    # Host view: the host's processes and network ports, so CPU, processes and per-port
+    # traffic are the machine's, not the container's. Port 9800 is on the host directly.
+    pid: host
+    network_mode: host
+    environment:
+      - TA_DATA=/data
+      - TA_HOST_ROOT=/host
+      - TA_MOUNTS=/,/data,/cache,/boot
+      - TA_DOCKER_URL=http://127.0.0.1:23750
+      - TA_FAN_MONITOR_URL=http://127.0.0.1:5000
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=utility      # nvidia-smi only, no compute
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [utility]
+    volumes:
+      - /data/appdata/titan-admin:/data
+      - /:/host:ro,rslave              # disk usage of /, /data, /cache, /boot and os-release
+      # CPU package power (RAPL). Docker masks this dir inside containers; bound read-only here.
+      - /sys/devices/virtual/powercap:/powercap:ro
+    cap_add: [SYS_PTRACE]              # read other processes' command lines and memory
+    security_opt: [apparmor:unconfined]
+    depends_on: [titan-admin-docker-proxy]
+
+  # Read-only Docker API: list containers, stats, logs, info. No POST, no exec, no changes.
+  titan-admin-docker-proxy:
+    image: tecnativa/docker-socket-proxy:v0.5.0
+    container_name: titan-admin-docker-proxy
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      INFO: 1
+      POST: 0
+      DISABLE_IPV6: 1
+    ports:
+      - "127.0.0.1:23750:2375"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
