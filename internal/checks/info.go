@@ -197,7 +197,14 @@ func prefix(label, s string) string {
 func (r *Runner) Facts(id string) []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.factsBy[id]
+	out := append([]string{}, r.factsBy[id]...)
+	if d, ok := r.deep[id]; ok {
+		out = append(out, d.Lines...)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // Cause names the service at the root of the problem when s is down because

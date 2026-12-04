@@ -27,6 +27,7 @@ The page has your own chat and a shared `#room` across the top third, with the l
 - **Game servers in AMP:** Enshrouded shows "Ready, 2 of 16 players on". Friends can start or restart that one game, not the AMP container.
 - **Card info:** Plex streams (Tautulli), requests (Seerr), download queues (*arr), which AI model is loaded (Argos), or any number from a JSON URL.
 - **"Is my show coming?":** the chat follows a request through Seerr, Sonarr/Radarr, SABnzbd and Plex (`pipeline:` in `titan.yaml`). It says whether things are moving, idle or stuck, and where.
+- **Deep checks (Checkmk style):** Home Assistant (unavailable entities, cameras, updates), house air and motion, Plex (streams, converting, libraries) and the Hermes box (gateway, chat platforms, scheduled jobs). They can say "needs a look" (amber) as well as up and down. [docs/deep-checks.md](docs/deep-checks.md)
 - **Uptime from elsewhere:** besides its own checks (http, tcp, container, freshness, AMP), T.I.T.A.N can read an Uptime Kuma status page or Gatus (`kuma: {kind: gatus}`).
 - **Root causes:** when the Cloudflare tunnel is down, Plex's card says "Because Outside access is down", and only the tunnel goes to Wizard's inbox.
 
@@ -78,6 +79,7 @@ Open http://127.0.0.1:9910 and sign in as `wizard`, `sam` (family) or `alex` (fr
 - [docs/cards.md](docs/cards.md): extra card info and "down because of something else"
 - [docs/auto.md](docs/auto.md): the owners' A.U.T.O tab (Wizard's machines, looks, fixes with a Yes)
 - [docs/gateway.md](docs/gateway.md): the run gateway shared with A.U.T.O and Overseer (start, follow, stop runs with a key)
+- [docs/deep-checks.md](docs/deep-checks.md): Checkmk-style checks for Home Assistant, house air, Plex and the Hermes box ("needs a look")
 - [docs/overseer.md](docs/overseer.md): the event feed Overseer reads for training data, and `house_history` (looking back through Overseer)
 
 `go test ./...` runs the tests against fakes.

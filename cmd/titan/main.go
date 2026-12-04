@@ -237,6 +237,7 @@ func serve(cfgPath, dataPath string, d *db.DB, a *auth.Auth) error {
 	app.Gateway = gateway.New(gateway.Options{App: "titan"}, keys, &web.GatewayBackend{A: app, Roles: roles})
 
 	runner.OnChange = app.OnChange
+	runner.OnWarn = app.OnWarn
 	runner.AfterRound = app.SweepQuiet
 	go runner.Run(ctx)
 

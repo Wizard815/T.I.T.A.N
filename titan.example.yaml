@@ -112,7 +112,9 @@ services:
     group: Media
     audience: friends
     container: binhex-plexpass
-    check: {container: true}
+    # A deep check asks Plex itself: version, streams, how many convert,
+    # library sizes. Who is watching is never shown. (docs/deep-checks.md)
+    check: {plex: {url: http://binhex-plexpass:32400, token_env: PLEX_TOKEN, transcodes: {warn: 3}}}
     actions: [restart_service]
     fix_by: family
     depends_on: [tunnel]      # from outside, Plex is down whenever the tunnel is
@@ -173,6 +175,33 @@ services:
   #   check:
   #     freshness: {url: http://legendkeepermcp:9989/status, field: last_sync, max_age: 6h}
   #   actions: [run_sync]
+
+  # Deep checks (Checkmk style, docs/deep-checks.md). They can say
+  # "needs a look" (amber) as well as up and down. Tokens come from env vars.
+  - id: homeassistant
+    name: Home Assistant
+    group: Home
+    audience: family
+    check:
+      homeassistant:
+        url: http://homeassistant:8123
+        token_env: HA_TOKEN          # a long-lived token from your HA profile
+        cameras: {warn: 1, crit: 3}  # cameras unavailable
+        ignore: [sensor.shed_temp]   # entity ids or whole domains you don't care about
+
+  - id: house-air
+    name: House air
+    group: Home
+    audience: family
+    check: {house: {url: http://homeassistant:8123, token_env: HA_TOKEN}}  # CO2 warn 1000 ppm, PM2.5 warn 35
+
+  - id: hermes-box
+    name: Hermes box
+    group: Homelab
+    audience: owner
+    # key_env is Hermes's full API_SERVER_KEY (it has no read-only key).
+    # Leave it out and the card only says whether Hermes answers.
+    check: {hermes: {url: http://<hermes-box>:8642, key_env: HERMES_API_KEY}}
 
   - id: argos
     name: The AI (Argos)

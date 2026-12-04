@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -13,6 +14,9 @@ func TestConfig_Errors(t *testing.T) {
 		{"services: [{id: a, check: {}}]", "exactly one check"},
 		{"services: [{id: a, audience: family, fix_by: friends, check: {http: x}}]", "wider than audience"},
 		{"surprise: 1", "field surprise not found"},
+		{"services: [{id: a, check: {plex: {url: http://plex:32400}}}]", "a plex check needs url and token_env"},
+		{"services: [{id: a, check: {hermes: {}}}]", "a hermes check needs url"},
+		{"services: [{id: a, check: {http: x, homeassistant: {url: u, token_env: T}}}]", "exactly one check"},
 	} {
 		if _, err := Parse([]byte(tc.y)); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: got %v", tc.y, err)
@@ -89,5 +93,15 @@ func TestConfig_RemoteHands(t *testing.T) {
 		if _, err := Parse([]byte(tc.y)); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v", tc.y, err)
 		}
+	}
+}
+
+func TestConfig_ExampleParses(t *testing.T) {
+	b, err := os.ReadFile("../../titan.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Parse(b); err != nil {
+		t.Fatalf("titan.example.yaml: %v", err)
 	}
 }
