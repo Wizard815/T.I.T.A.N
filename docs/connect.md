@@ -15,7 +15,8 @@ Most apps need no setup. T.I.T.A.N finds them through Docker. Only add a line in
    Docker on Unraid ── every container: name, state, health, ports, Unraid web UI link
    AMP ── game servers (Enshrouded)
 
-  Overseer ──reads──► titan /api/events (pseudonyms, Bearer token). Nothing flows back.
+  Overseer ──reads──► titan /api/events (pseudonyms, Bearer token).
+  titan ──house_history──► Overseer /api/embed then /api/search (lookup token; optional, see docs/overseer.md)
 ```
 
 ## 1. Containers: automatic

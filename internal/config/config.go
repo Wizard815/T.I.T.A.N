@@ -62,6 +62,9 @@ type Config struct {
 	// itself, once an hour at most, then check whether that fixed it.
 	// On unless set to false; a service can say heal: false too.
 	Heal *bool `yaml:"heal"`
+	// Overseer is where the helper looks up what happened lately
+	// (house_history). Optional.
+	Overseer *Overseer `yaml:"overseer"`
 	// ServerView is who sees the server panel (CPU, memory, disks, GPUs from
 	// titan-hands): owner (default), family, friends, or off.
 	ServerView string `yaml:"server_view"`
@@ -108,6 +111,19 @@ type Pipeline struct {
 	Radarr   *Source `yaml:"radarr"`
 	Sabnzbd  *Source `yaml:"sabnzbd"`
 	Tautulli *Source `yaml:"tautulli"`
+}
+
+// Overseer is Wizard's data store. T.I.T.A.N only looks things up there,
+// with a lookup token: Overseer first embeds what came in since its nightly
+// run, then searches its house sources (container events, Unraid, the
+// forge, T.I.T.A.N's own incidents). Never chats or Home Assistant.
+type Overseer struct {
+	URL      string `yaml:"url"`       // e.g. http://overseer:8099
+	TokenEnv string `yaml:"token_env"` // env var with the lookup token; default TITAN_OVERSEER_TOKEN
+	Audience string `yaml:"audience"`  // who may use it: owner (default), family or friends; never the room
+	// CatchUp is how many seconds Overseer may spend embedding new data
+	// before it searches (default 15, at most 60; -1: search only).
+	CatchUp int `yaml:"catch_up_seconds"`
 }
 
 // Network is the owner's view of the home network (Omada). Pausing a
@@ -383,6 +399,25 @@ func Parse(b []byte) (*Config, error) {
 	case "", "caveman", "plain":
 	default:
 		return nil, fmt.Errorf("style must be caveman or plain, got %q", c.Style)
+	}
+	if o := c.Overseer; o != nil {
+		if o.URL == "" {
+			return nil, fmt.Errorf("overseer.url is needed, e.g. http://overseer:8099")
+		}
+		if o.TokenEnv == "" {
+			o.TokenEnv = "TITAN_OVERSEER_TOKEN"
+		}
+		r, ok := audienceRole(o.Audience)
+		if !ok {
+			return nil, fmt.Errorf("overseer.audience must be friends, family or owner, got %q", o.Audience)
+		}
+		o.Audience = r
+		switch {
+		case o.CatchUp == 0:
+			o.CatchUp = 15
+		case o.CatchUp < -1 || o.CatchUp > 60:
+			return nil, fmt.Errorf("overseer.catch_up_seconds is 1 to 60, or -1 to search without catching up; got %d", o.CatchUp)
+		}
 	}
 	if p := c.Pipeline; p != nil {
 		if p.Audience == "" {

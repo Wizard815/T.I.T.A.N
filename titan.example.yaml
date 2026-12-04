@@ -60,6 +60,15 @@ style: caveman              # short replies with an Explain button; or plain
 room:
   words: []                 # extra words to mask in #room (swears and slurs are built in)
 
+# Look back through Overseer (house_history): crashes, restarts, past incidents.
+# Overseer embeds its data once a night; T.I.T.A.N asks it to catch up first,
+# so today counts. Needs a lookup token: docker exec overseer /overseer token add titan lookup
+# overseer:
+#   url: http://overseer:8099
+#   token_env: TITAN_OVERSEER_TOKEN
+#   audience: owner           # or family; never friends' room
+#   catch_up_seconds: 15      # -1: search without catching up
+
 # "Is my show coming?" (read only). Leave out any stage you don't run.
 pipeline:
   audience: family

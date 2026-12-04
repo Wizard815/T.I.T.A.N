@@ -23,6 +23,7 @@ T.I.T.A.N (Timely Intelligence for Tasks, Answers, and Navigation) is a status b
 - **Runs (grants) are owner powers on one service only.** `App.sees`/`App.allows` are the one place they apply; never in the room, never on personal services or found containers. A reset's `changeme` blocks every route but `/api/me`, `/api/logout` and `/api/first`, and runs out after a day.
 - **Found containers are look-only.** `discover:` cards never get actions; fixes need a `services:` entry and titan-hands' allowlist. `list` passes on only the labels in `keepLabel`.
 - **Events carry pseudonyms, not names.** Overseer is Wizard's alone and only reads `/api/events`.
+- **`house_history` looks things up in Overseer** with a lookup token (catch-up, then search of house sources only). Owner by default, never the room; non-owners never get hits about services they can't see.
 - **Models are Argos names** (`titan-guard`, `titan-agent`, `titan-fallback`); pick real models in Argos.
 - Secrets in env vars only. Dependencies pinned.
 - New behaviour gets a test (`go test ./...`); security rules especially. Test names: `TestTitan_*`, `TestHands_*`, `TestConfig_*`.

@@ -93,6 +93,10 @@ type Tools interface {
 	// SetQuiet (owner only) stops alerts and automatic fixes for a service
 	// ("all" = everything) for hours (0 = until lifted; below 0 lifts it).
 	SetQuiet(ctx context.Context, u User, service string, hours float64, why string) (string, error)
+	// CanHistory says whether this person's helper may look back through
+	// Overseer; History does it (Overseer catches up its index first).
+	CanHistory(u User) bool
+	History(ctx context.Context, u User, query, since string) (string, error)
 }
 
 type Agent struct {
@@ -289,6 +293,9 @@ const helperPrompt = `You are T.I.T.A.N (Timely Intelligence for Tasks, Answers,
 %[5]s
 - %[4]s`
 
+const historyNote = `
+- house_history looks back through Overseer (crashes, restarts, past incidents). Use it when the board doesn't explain a problem or they ask when or how often; say what it found in plain words.`
+
 const cavemanStyle = `Talk like a caveman: very short, no filler words, simple words, max about 15 words. Start with one emoji that fits (👀 looking, ✅ fine, 🔴 down, 🔧 fix, 📦 downloading, 🤷 don't know). Example: "🔴 Minecraft sleep. Me start it? Press Yes." The person can press Explain for the long version, so don't explain unless asked. If the message needs no words (thanks, ok, nice), answer with one emoji only.`
 
 const plainStyle = `Keep replies short and friendly, in plain words. No commands, no jargon.`
@@ -306,6 +313,9 @@ var tools = []Tool{
 
 // quietTool is only offered to the owner (never in the room).
 var quietTool = Tool{Type: "function", Function: ToolDef{Name: "quiet", Description: "Owner only. When the owner says they're working on something or turning things off on purpose (\"messing with plex, don't worry\"), stop alerts and automatic checks and fixes for it. hours 0 = until they say; -1 = lift it (\"done with plex\"). service \"all\" = everything.", Parameters: map[string]any{"type": "object", "properties": map[string]any{"service": map[string]any{"type": "string", "description": "service id from status, or all"}, "hours": map[string]any{"type": "number"}, "why": map[string]any{"type": "string"}}, "required": []string{"service", "hours"}}}}
+
+// historyTool is offered when Overseer is set up for this person's role.
+var historyTool = Tool{Type: "function", Function: ToolDef{Name: "house_history", Description: "Look back through what happened in the homelab (container crashes and restarts, Unraid, code changes, past T.I.T.A.N incidents), from Overseer. It brings Overseer's index up to date first, so today counts. Use it when status and recent_problems don't explain a problem, or the person asks when or how often something happened.", Parameters: map[string]any{"type": "object", "properties": map[string]any{"query": map[string]any{"type": "string", "description": "what to look for, in plain words, e.g. plex restarted"}, "since": map[string]any{"type": "string", "description": "how far back: 6h, 24h or 7d (default 7d)"}}, "required": []string{"query"}}}}
 
 const maxRounds = 7
 
@@ -366,6 +376,10 @@ func (a *Agent) Ask(ctx context.Context, u User, text string) Turn {
 	ts := tools
 	if u.Role == "owner" && !u.Room {
 		ts = append(slices.Clone(tools), quietTool)
+	}
+	if a.Tools.CanHistory(u) {
+		ts = append(slices.Clone(ts), historyTool)
+		msgs[0].Content += historyNote
 	}
 	nudged, emptied := false, false
 	for round := 0; round < maxRounds; round++ {
@@ -466,6 +480,14 @@ func (a *Agent) call(ctx context.Context, u User, c ToolCall, t *Turn) string {
 		return orErr(s, err)
 	case "read_skill":
 		s, err := a.Tools.Skill(u, args.Name)
+		return orErr(s, err)
+	case "house_history":
+		if !a.Tools.CanHistory(u) {
+			return "There's no tool called house_history."
+		}
+		var h struct{ Query, Since string }
+		json.Unmarshal([]byte(c.Function.Arguments), &h)
+		s, err := a.Tools.History(ctx, u, h.Query, h.Since)
 		return orErr(s, err)
 	case "quiet":
 		var q struct {

@@ -193,6 +193,11 @@ func serve(cfgPath, dataPath string, d *db.DB, a *auth.Auth) error {
 		Playbooks: book, OwnerName: env("TITAN_OWNER_LABEL", "Wizard"), Secure: os.Getenv("TITAN_SECURE_COOKIE") == "1",
 		ModelCalls: modelCalls,
 	}
+	if o := cfg.Overseer; o != nil {
+		if app.OverseerToken = os.Getenv(o.TokenEnv); app.OverseerToken == "" {
+			slog.Warn("overseer.url is set but its token is empty, so house_history is off: make one with `docker exec overseer /overseer token add titan lookup` and put it in " + o.TokenEnv)
+		}
+	}
 	if err := app.LoadModelCalls(ctx, strings.EqualFold(os.Getenv("TITAN_MODEL_CALLS"), "off")); err != nil {
 		return fmt.Errorf("model calls switch: %w", err)
 	}
