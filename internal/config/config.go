@@ -4,6 +4,7 @@ package config
 
 import (
 	"fmt"
+	"github.com/wizard815/titan/internal/svccheck"
 	"os"
 	"regexp"
 	"strings"
@@ -227,6 +228,50 @@ type Check struct {
 	AMP       bool       `yaml:"amp"`       // the AMP instance's game is running
 	Pipeline  bool       `yaml:"pipeline"`  // the media pipeline isn't stuck
 	Found     string     `yaml:"-"`         // set for discovered containers: read from the inventory
+
+	// Deep checks (Checkmk style): ask the app's own API how it's doing.
+	// They can answer "needs a look" (WARN) as well as up and down.
+	HomeAssistant *HACheck     `yaml:"homeassistant"` // entities, cameras, updates
+	House         *HouseCheck  `yaml:"house"`         // lights, air quality, motion
+	Plex          *PlexCheck   `yaml:"plex"`          // streams, converting, libraries
+	Hermes        *HermesCheck `yaml:"hermes"`        // gateway, chat platforms, scheduled jobs
+}
+
+// HACheck asks Home Assistant (a long-lived token) how it is doing.
+type HACheck struct {
+	URL          string          `yaml:"url"`
+	TokenEnv     string          `yaml:"token_env"`
+	Cameras      *svccheck.Limit `yaml:"cameras"`     // unavailable cameras; default warn: 1
+	Unavailable  *svccheck.Limit `yaml:"unavailable"` // unavailable entities; default off
+	CountUnknown bool            `yaml:"count_unknown"`
+	Ignore       []string        `yaml:"ignore"` // entity ids or domains
+}
+
+// HouseCheck reads lights, air and motion from Home Assistant.
+type HouseCheck struct {
+	URL      string          `yaml:"url"`
+	TokenEnv string          `yaml:"token_env"`
+	CO2      *svccheck.Limit `yaml:"co2"`    // ppm; default warn 1000, crit 2000
+	PM25     *svccheck.Limit `yaml:"pm25"`   // µg/m³; default warn 35, crit 55
+	Motion   Duration        `yaml:"motion"` // window; default 1h
+}
+
+// PlexCheck asks Plex (an X-Plex-Token) how it is doing.
+type PlexCheck struct {
+	URL           string          `yaml:"url"`
+	TokenEnv      string          `yaml:"token_env"`
+	Streams       *svccheck.Limit `yaml:"streams"`    // default off
+	Transcodes    *svccheck.Limit `yaml:"transcodes"` // default off
+	SkipLibraries bool            `yaml:"skip_libraries"`
+}
+
+// HermesCheck asks a Hermes Agent's API server how it is doing. Without
+// key_env it only sees that it answers.
+type HermesCheck struct {
+	URL      string   `yaml:"url"`
+	KeyEnv   string   `yaml:"key_env"`
+	Stale    Duration `yaml:"stale"` // default 10m
+	SkipJobs bool     `yaml:"skip_jobs"`
 }
 
 // Info is one extra fact on a card. Give exactly one kind. Keys are read
@@ -272,6 +317,13 @@ func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
 }
 
 func (d Duration) D() time.Duration { return time.Duration(d) }
+
+func ptrField[T any](p *T, f func(*T) string) string {
+	if p == nil {
+		return ""
+	}
+	return f(p)
+}
 
 func ParseDuration(s string) (time.Duration, error) {
 	s = strings.TrimSpace(s)
@@ -497,8 +549,27 @@ func Parse(b []byte) (*Config, error) {
 				return nil, fmt.Errorf("service %s: freshness needs url, field and max_age", s.ID)
 			}
 		}
+		deep := []struct {
+			on       bool
+			name     string
+			url, env string
+		}{
+			{s.Check.HomeAssistant != nil, "homeassistant", ptrField(s.Check.HomeAssistant, func(x *HACheck) string { return x.URL }), ptrField(s.Check.HomeAssistant, func(x *HACheck) string { return x.TokenEnv })},
+			{s.Check.House != nil, "house", ptrField(s.Check.House, func(x *HouseCheck) string { return x.URL }), ptrField(s.Check.House, func(x *HouseCheck) string { return x.TokenEnv })},
+			{s.Check.Plex != nil, "plex", ptrField(s.Check.Plex, func(x *PlexCheck) string { return x.URL }), ptrField(s.Check.Plex, func(x *PlexCheck) string { return x.TokenEnv })},
+			{s.Check.Hermes != nil, "hermes", ptrField(s.Check.Hermes, func(x *HermesCheck) string { return x.URL }), "-"},
+		}
+		for _, d := range deep {
+			if !d.on {
+				continue
+			}
+			n++
+			if d.url == "" || d.env == "" {
+				return nil, fmt.Errorf("service %s: a %s check needs url and token_env", s.ID, d.name)
+			}
+		}
 		if n != 1 {
-			return nil, fmt.Errorf("service %s: give exactly one check (http, tcp, container, kuma, freshness, amp or pipeline)", s.ID)
+			return nil, fmt.Errorf("service %s: give exactly one check (http, tcp, container, kuma, freshness, amp, pipeline, homeassistant, house, plex or hermes)", s.ID)
 		}
 		if s.Check.Container && s.Container == "" {
 			return nil, fmt.Errorf("service %s: a container check needs container: <name>", s.ID)

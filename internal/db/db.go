@@ -128,6 +128,7 @@ func Open(path string) (*DB, error) {
 	s.Exec(`ALTER TABLE quiet ADD COLUMN since INTEGER NOT NULL DEFAULT 0`)
 	s.Exec(`ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0`)
 	s.Exec(`ALTER TABLE users ADD COLUMN reset_until INTEGER NOT NULL DEFAULT 0`)
+	s.Exec(`ALTER TABLE results ADD COLUMN warn INTEGER NOT NULL DEFAULT 0`)
 	return &DB{s}, nil
 }
 
@@ -370,18 +371,19 @@ func (d *DB) DropSession(ctx context.Context, hash string) error {
 type Result struct {
 	At     int64  `json:"at"`
 	OK     bool   `json:"ok"`
+	Warn   bool   `json:"warn,omitempty"` // up, but a deep check says it needs a look
 	MS     int64  `json:"ms"`
 	Detail string `json:"detail"`
 }
 
 func (d *DB) AddResult(ctx context.Context, service string, r Result) error {
-	_, err := d.ExecContext(ctx, `INSERT INTO results (service, at, ok, ms, detail) VALUES (?, ?, ?, ?, ?)`, service, r.At, b2i(r.OK), r.MS, r.Detail)
+	_, err := d.ExecContext(ctx, `INSERT INTO results (service, at, ok, warn, ms, detail) VALUES (?, ?, ?, ?, ?, ?)`, service, r.At, b2i(r.OK), b2i(r.Warn), r.MS, r.Detail)
 	return err
 }
 
 // Recent returns the last n results, oldest first.
 func (d *DB) Recent(ctx context.Context, service string, n int) ([]Result, error) {
-	rows, err := d.QueryContext(ctx, `SELECT at, ok, ms, detail FROM (SELECT rowid AS rid, at, ok, ms, detail FROM results WHERE service = ? ORDER BY at DESC, rowid DESC LIMIT ?) ORDER BY at, rid`, service, n)
+	rows, err := d.QueryContext(ctx, `SELECT at, ok, warn, ms, detail FROM (SELECT rowid AS rid, at, ok, warn, ms, detail FROM results WHERE service = ? ORDER BY at DESC, rowid DESC LIMIT ?) ORDER BY at, rid`, service, n)
 	if err != nil {
 		return nil, err
 	}
@@ -389,11 +391,11 @@ func (d *DB) Recent(ctx context.Context, service string, n int) ([]Result, error
 	var out []Result
 	for rows.Next() {
 		var r Result
-		var ok int
-		if err := rows.Scan(&r.At, &ok, &r.MS, &r.Detail); err != nil {
+		var ok, warn int
+		if err := rows.Scan(&r.At, &ok, &warn, &r.MS, &r.Detail); err != nil {
 			return nil, err
 		}
-		r.OK = ok == 1
+		r.OK, r.Warn = ok == 1, warn == 1
 		out = append(out, r)
 	}
 	return out, rows.Err()

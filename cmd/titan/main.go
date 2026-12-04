@@ -219,6 +219,7 @@ func serve(cfgPath, dataPath string, d *db.DB, a *auth.Auth) error {
 		app.Agent.Ranker = &agent.Ranker{URL: url, Model: rk.Model, APIKey: os.Getenv(rk.KeyEnv), HTTP: &http.Client{}, Switch: modelCalls}
 	}
 	runner.OnChange = app.OnChange
+	runner.OnWarn = app.OnWarn
 	runner.AfterRound = app.SweepQuiet
 	go runner.Run(ctx)
 

@@ -49,7 +49,7 @@
   .brand { display:flex; align-items:center; gap:8px; } .brand b { color:var(--head); letter-spacing:.1em; } .bt { display:flex; flex-direction:column; line-height:1.15; } .acro { color:var(--muted); font-size:.68rem; letter-spacing:.02em; } .logo { width:26px; height:26px; }
   .stats { display:flex; gap:6px; flex-wrap:wrap; }
   .pill { border:1px solid var(--line); border-radius:99px; padding:1px 10px; font-size:.8rem; white-space:nowrap; }
-  .pill.up { color:var(--good); border-color:var(--good); } .pill.down { color:var(--bad); border-color:var(--bad); } .pill.knock { color:var(--warn); border-color:var(--warn); }
+  .pill.up { color:var(--good); border-color:var(--good); } .pill.down { color:var(--bad); border-color:var(--bad); } .pill.knock { color:var(--warn); border-color:var(--warn); } .pill.warn { color:var(--warn); border-color:var(--warn); }
   nav { margin-left:auto; display:flex; gap:6px; align-items:center; flex-wrap:wrap; } nav .who { color:var(--muted); font-size:.8rem; }
   nav button { min-height:36px; padding:4px 10px; font-size:.82rem; } nav button[aria-current] { border-color:var(--accent); color:var(--head); }
 
@@ -122,11 +122,11 @@
   .row:first-child { border-top:none; }
   .st { font-size:.78rem; display:flex; align-items:center; gap:6px; }
   .st i { width:9px; height:9px; border-radius:50%; background:var(--muted); flex:none; }
-  .st.up i { background:var(--good); } .st.down i { background:var(--bad); } .st.knock i { background:var(--warn); }
-  .st.up { color:var(--good); } .st.down { color:var(--bad); } .st.knock { color:var(--warn); }
+  .st.up i { background:var(--good); } .st.down i { background:var(--bad); } .st.knock i, .st.warn i { background:var(--warn); }
+  .st.up { color:var(--good); } .st.down { color:var(--bad); } .st.knock, .st.warn { color:var(--warn); }
   .what b { color:var(--head); font-weight:600; } .what .d { color:var(--ink); font-size:.84rem; }
   .what .x { color:var(--muted); font-size:.78rem; } .what .c { color:var(--warn); font-size:.8rem; } .what .w { color:var(--accent); font-size:.78rem; } .what .q { color:var(--muted); font-size:.78rem; }
-  .beats { display:flex; gap:1px; height:14px; } .beats i { flex:1; background:var(--good); border-radius:1px; } .beats i.d { background:var(--bad); } .beats i.e { background:var(--track); }
+  .beats { display:flex; gap:1px; height:14px; } .beats i { flex:1; background:var(--good); border-radius:1px; } .beats i.d { background:var(--bad); } .beats i.w { background:var(--warn); } .beats i.e { background:var(--track); }
   .beats i.m { position:relative; cursor:pointer; } .beats i.m::before { content:''; position:absolute; top:-5px; left:50%; width:5px; height:5px; margin-left:-2.5px; border-radius:50%; background:var(--accent); }
   .pct { font-size:.8rem; text-align:left; font-variant-numeric:tabular-nums; color:var(--muted); } .pct b { color:var(--ink); }
   .acts { display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; } .acts button { min-height:32px; padding:2px 8px; font-size:.78rem; }
@@ -134,7 +134,7 @@
   .acts button.askb { background:var(--warn); border-color:var(--warn); color:#1d1300; }
   .rowmsg { grid-column:1 / -1; } .rowmsg:empty { display:none; }
   .what .mst { display:none; font-size:.75rem; margin-right:6px; }
-  .what .mst.up { color:var(--good); } .what .mst.down { color:var(--bad); } .what .mst.knock { color:var(--warn); } .what .mst.pending { color:var(--muted); }
+  .what .mst.up { color:var(--good); } .what .mst.down { color:var(--bad); } .what .mst.knock, .what .mst.warn { color:var(--warn); } .what .mst.pending { color:var(--muted); }
   .sh { display:none; }
   #menu { display:none; }
   @media (max-width:760px) {
@@ -368,8 +368,8 @@ function show(view) {
 
 const ago = s => { const d = Math.max(0, Date.now() / 1000 - s); return d < 60 ? Math.round(d) + 's ago' : d < 3600 ? Math.round(d / 60) + ' min ago' : d < 172800 ? Math.round(d / 3600) + ' h ago' : Math.round(d / 86400) + ' days ago'; };
 const pct = v => v < 0 ? '–' : v + '%';
-const stateOf = c => c.cause ? 'knock' : c.status;
-const words = { up: 'Up', down: 'Down', pending: 'Waiting', knock: 'Blocked' };
+const stateOf = c => c.cause ? 'knock' : c.warn ? 'warn' : c.status;
+const words = { up: 'Up', down: 'Down', pending: 'Waiting', knock: 'Blocked', warn: 'Needs a look' };
 
 async function loadBoard() {
   let data;
@@ -377,21 +377,23 @@ async function loadBoard() {
   cards = data.services;
   const allQuiet = cards.some(c => c.quiet && c.quiet.service === '*');
   $('quietAll').textContent = allQuiet ? '🔔 End quiet' : '🤫 Quiet all';
-  const up = cards.filter(c => c.status === 'up').length, down = cards.filter(c => c.status === 'down' && !c.cause).length, knock = cards.filter(c => c.cause).length;
+  const up = cards.filter(c => c.status === 'up').length, down = cards.filter(c => c.status === 'down' && !c.cause).length, knock = cards.filter(c => c.cause).length, look = cards.filter(c => c.warn).length;
   const last = Math.max(0, ...cards.map(c => c.checked_at || 0));
   $('stats').replaceChildren(...[
     el('span', { class: 'pill up' }, up + ' up'),
     el('span', { class: 'pill' + (down ? ' down' : '') }, down + ' down'),
     knock ? el('span', { class: 'pill knock' }, knock + ' blocked by those') : null,
+    look ? el('span', { class: 'pill warn' }, look + ' need a look') : null,
     allQuiet ? el('span', { class: 'pill' }, '🤫 quiet') : null,
     last ? el('span', { class: 'pill' }, 'checked ' + ago(last)) : null].filter(Boolean));
   const groups = {};
   for (const c of cards) (groups[c.group] ||= []).push(c);
-  const order = { down: 0, knock: 1, pending: 2, up: 3 };
+  const order = { down: 0, knock: 1, warn: 2, pending: 3, up: 4 };
+  const fineCard = c => c.status === 'up' && !c.warn;
   const out = [];
   for (const g of Object.keys(groups).sort()) {
     const list = groups[g].sort((a, b) => order[stateOf(a)] - order[stateOf(b)] || a.name.localeCompare(b.name));
-    const bad = list.filter(c => c.status !== 'up').length;
+    const bad = list.filter(c => !fineCard(c)).length;
     // A big group that's all fine folds up, so 100 containers don't bury what's broken.
     const fold = !bad && list.length > 6;
     const head = el('summary', {}, g, el('span', {}, bad ? bad + ' need attention' : 'all good · ' + list.length));
@@ -399,8 +401,8 @@ async function loadBoard() {
     if (!fold || openGroups.has(g)) d.open = true;
     d.addEventListener('toggle', () => { if (d.open) openGroups.add(g); else openGroups.delete(g); });
     if (bad) {
-      d.append(el('div', { class: 'rows' }, ...list.filter(c => c.status !== 'up').map(row)));
-      const fine = list.filter(c => c.status === 'up');
+      d.append(el('div', { class: 'rows' }, ...list.filter(c => !fineCard(c)).map(row)));
+      const fine = list.filter(fineCard);
       if (fine.length > 6) {
         const more = el('details', { class: 'more-up' }, el('summary', {}, fine.length + ' more up'), el('div', { class: 'rows' }, ...fine.map(row)));
         if (openGroups.has(g + '+')) more.open = true;
@@ -423,8 +425,9 @@ function row(c) {
   c.beats.forEach((b, i) => {
     const from = i ? at[i - 1] : -Infinity, to = i === c.beats.length - 1 ? Infinity : at[i];
     const here = marks.filter(m => m.at > from && m.at <= to).sort((x, y) => x.at - y.at);
-    const cell = el('i', { class: (b ? '' : 'd') + (here.length ? ' m' : '') });
-    cell.dataset.tip = (at[i] ? new Date(at[i] * 1000).toLocaleString([], { hour: 'numeric', minute: '2-digit', month: 'short', day: 'numeric' }) + (b ? ' up' : ' down') : '') +
+    const w = b && (c.beat_warn || [])[i];
+    const cell = el('i', { class: (b ? (w ? 'w' : '') : 'd') + (here.length ? ' m' : '') });
+    cell.dataset.tip = (at[i] ? new Date(at[i] * 1000).toLocaleString([], { hour: 'numeric', minute: '2-digit', month: 'short', day: 'numeric' }) + (b ? (w ? ' needed a look' : ' up') : ' down') : '') +
       here.map(m => '\n' + new Date(m.at * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ' ' + m.who + ': ' + m.text).join('');
     if (here.length) { cell.tabIndex = 0; cell.setAttribute('role', 'button'); cell.setAttribute('aria-label', cell.dataset.tip); }
     beats.append(cell);

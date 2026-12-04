@@ -142,7 +142,8 @@ type Card struct {
 	Group     string             `json:"group"`
 	About     string             `json:"about,omitempty"`
 	Personal  bool               `json:"personal,omitempty"`
-	Status    string             `json:"status"` // up | down | pending
+	Status    string             `json:"status"`         // up | down | pending
+	Warn      bool               `json:"warn,omitempty"` // up, but a deep check says it needs a look
 	Detail    string             `json:"detail"`
 	CheckedAt int64              `json:"checked_at,omitempty"`
 	MS        int64              `json:"ms,omitempty"`
@@ -152,6 +153,7 @@ type Card struct {
 	Runs      bool               `json:"runs,omitempty"`  // the owner handed this person the service to run
 	Marks     []Mark             `json:"marks"`           // updates and log lines posted in the beats' time span
 	Beats     []int              `json:"beats"`           // newest last: 1 up, 0 down
+	BeatWarn  []bool             `json:"beat_warn"`       // per beat: up but needed a look
 	Info      []string           `json:"info"`            // extra facts ("2 people watching")
 	Cause     string             `json:"cause,omitempty"` // down because this service is down
 	Updates   int                `json:"updates_24h"`     // updates in the last day
@@ -208,6 +210,7 @@ func (a *App) Board(ctx context.Context, u agent.User) ([]Card, error) {
 		c.Marks = []Mark{}
 		for _, r := range recent {
 			c.Beats = append(c.Beats, map[bool]int{true: 1, false: 0}[r.OK])
+			c.BeatWarn = append(c.BeatWarn, r.OK && r.Warn)
 			c.BeatAt = append(c.BeatAt, r.At)
 		}
 		if len(recent) > 0 {
@@ -228,6 +231,7 @@ func (a *App) Board(ctx context.Context, u agent.User) ([]Card, error) {
 		if n := len(recent); n > 0 {
 			last := recent[n-1]
 			c.Status, c.Detail, c.CheckedAt, c.MS = map[bool]string{true: "up", false: "down"}[last.OK], last.Detail, last.At, last.MS
+			c.Warn = last.OK && last.Warn
 			if !last.OK {
 				c.Cause = a.Runner.Cause(s)
 			}
@@ -281,6 +285,7 @@ func (a *App) Status(ctx context.Context, u agent.User) (string, error) {
 		ID      string   `json:"id"`
 		Name    string   `json:"name"`
 		Status  string   `json:"status"`
+		Warn    bool     `json:"needs_a_look,omitempty"`
 		Detail  string   `json:"detail"`
 		Checked string   `json:"checked,omitempty"`
 		Up24h   float64  `json:"uptime_24h_percent"`
@@ -291,7 +296,7 @@ func (a *App) Status(ctx context.Context, u agent.User) (string, error) {
 	}
 	rows := []row{}
 	for _, c := range cards {
-		r := row{ID: c.ID, Name: c.Name, Status: c.Status, Detail: c.Detail, Up24h: c.Uptime["24h"], Info: c.Info, Cause: c.Cause, Fixes: []string{}}
+		r := row{ID: c.ID, Name: c.Name, Status: c.Status, Warn: c.Warn, Detail: c.Detail, Up24h: c.Uptime["24h"], Info: c.Info, Cause: c.Cause, Fixes: []string{}}
 		if c.CheckedAt > 0 {
 			r.Checked = checks.Ago(time.Since(time.Unix(c.CheckedAt, 0))) + " ago"
 		}
@@ -792,6 +797,27 @@ func (a *App) OnChange(s config.Service, r db.Result) {
 		a.wg.Add(1)
 		down := time.Now()
 		go func() { defer a.wg.Done(); a.respond(s, down) }()
+	}
+}
+
+// OnWarn is the runner's hook for a service that stays up but starts or
+// stops needing a look (a deep check's WARN: a camera offline, a failing
+// scheduled job, too many streams converting). It tells the owner but
+// never triages or fixes: nothing is down.
+func (a *App) OnWarn(s config.Service, r db.Result) {
+	ctx := context.Background()
+	a.event(ctx, "state", map[string]any{"service": s.ID, "name": s.Name, "ok": true, "warn": r.Warn, "detail": r.Detail})
+	if r.Warn {
+		a.post(ctx, s.ID, "Needs a look: "+r.Detail)
+	} else {
+		a.post(ctx, s.ID, "Fine again: "+r.Detail)
+	}
+	if a.quiet(ctx, s.ID) {
+		return
+	}
+	if r.Warn {
+		a.note(ctx, "warn", "titan", s.Name+" needs a look: "+r.Detail)
+		a.hook(ctx, "needs_look", s, r.Detail, "")
 	}
 }
 

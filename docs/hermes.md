@@ -11,6 +11,7 @@ When something goes down by itself, T.I.T.A.N waits one check, then looks: it re
 | `needs_owner` | It looked and a restart won't fix it (bad config, full disk, crash loop), or it's still down after T.I.T.A.N already tried this hour |
 | `self_fix` | It started or restarted the service by itself |
 | `back_up` | The service is answering again |
+| `needs_look` | A deep check says something needs a look but nothing is down (a camera offline, a failing scheduled job). See [deep-checks.md](deep-checks.md) |
 
 The body is `{"source":"titan","event_type":"needs_owner","service":"plex","name":"Plex","detail":"…","why":"…","at":1795826820}`. It never carries people's names.
 
