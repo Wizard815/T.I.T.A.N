@@ -28,6 +28,7 @@ import (
 	"github.com/wizard815/titan/internal/checks"
 	"github.com/wizard815/titan/internal/config"
 	"github.com/wizard815/titan/internal/db"
+	"github.com/wizard815/titan/internal/gateway"
 	"github.com/wizard815/titan/internal/hands"
 	"github.com/wizard815/titan/internal/skills"
 	"github.com/wizard815/titan/internal/web"
@@ -218,6 +219,23 @@ func serve(cfgPath, dataPath string, d *db.DB, a *auth.Auth) error {
 		}
 		app.Agent.Ranker = &agent.Ranker{URL: url, Model: rk.Model, APIKey: os.Getenv(rk.KeyEnv), HTTP: &http.Client{}, Switch: modelCalls}
 	}
+	// A.U.T.O section (owners only) and T.I.T.A.N's own run gateway.
+	if u := os.Getenv("TITAN_AUTO_URL"); u != "" {
+		app.Auto = &gateway.Client{BaseURL: u, Key: os.Getenv("TITAN_AUTO_KEY"), HTTP: &http.Client{Timeout: 30 * time.Second}}
+		if app.Auto.Key == "" {
+			slog.Warn("TITAN_AUTO_URL is set but TITAN_AUTO_KEY is empty, so the A.U.T.O section is off: set AUTO_GATEWAY_KEY_TITAN on A.U.T.O and the same value here")
+		}
+	}
+	keys, err := gateway.KeysFromEnv("TITAN")
+	if err != nil {
+		return fmt.Errorf("run gateway: %w", err)
+	}
+	roles, err := web.GatewayRoles(keys, os.Getenv)
+	if err != nil {
+		return fmt.Errorf("run gateway: %w", err)
+	}
+	app.Gateway = gateway.New(gateway.Options{App: "titan"}, keys, &web.GatewayBackend{A: app, Roles: roles})
+
 	runner.OnChange = app.OnChange
 	runner.AfterRound = app.SweepQuiet
 	go runner.Run(ctx)
@@ -226,6 +244,7 @@ func serve(cfgPath, dataPath string, d *db.DB, a *auth.Auth) error {
 	srv := &http.Server{Addr: addr, Handler: app.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
+		app.Gateway.Shutdown()
 		sh, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		srv.Shutdown(sh)

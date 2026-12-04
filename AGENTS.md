@@ -10,6 +10,7 @@ T.I.T.A.N (Timely Intelligence for Tasks, Answers, and Navigation) is a status b
 | `internal/checks` | http, container, Uptime Kuma and freshness checks; uptime |
 | `internal/web` | routes, roles, fixes, owner pages |
 | `internal/skills` | playbooks (Markdown) the helper reads with read_skill, filtered by role |
+| `internal/gateway` | the run gateway ([docs/gateway.md](docs/gateway.md)), identical in A.U.T.O and Overseer; T.I.T.A.N's ops are `internal/web/gateway.go`, the owners' A.U.T.O tab is `internal/web/auto.go` |
 | `internal/censor` | the room's word filter (masking, not blocking) |
 | `internal/fakes` | stand-ins (AMP) shared by tests and the demo |
 | `demo/` | `demo/run.sh` runs everything against `demo/fakeworld`; `demo/unraid/run.sh` is a copy of Wizard's Unraid with real models via `demo/orproxy` (OpenRouter, spend cap) |
@@ -24,7 +25,9 @@ T.I.T.A.N (Timely Intelligence for Tasks, Answers, and Navigation) is a status b
 - **Found containers are look-only.** `discover:` cards never get actions; fixes need a `services:` entry and titan-hands' allowlist. `list` passes on only the labels in `keepLabel`.
 - **Events carry pseudonyms, not names.** Overseer is Wizard's alone and only reads `/api/events`.
 - **`house_history` looks things up in Overseer** with a lookup token (catch-up, then search of house sources only). Owner by default, never the room; non-owners never get hits about services they can't see.
+- **The A.U.T.O tab is owners only** (`/api/owner/auto/*`), never the room. A.U.T.O keeps its own list and Yes; T.I.T.A.N only passes the owner's name with the answer.
+- **Gateway callers act as `gateway:<caller>`** with the role from `TITAN_GATEWAY_ROLE_<CALLER>` and the room's limits (no personal services). Only keys with the approve scope get the `fix` op, and the fix still goes through `Decide`. Keep `internal/gateway` identical across the three apps.
 - **Models are Argos names** (`titan-guard`, `titan-agent`, `titan-fallback`); pick real models in Argos.
 - Secrets in env vars only. Dependencies pinned.
-- New behaviour gets a test (`go test ./...`); security rules especially. Test names: `TestTitan_*`, `TestHands_*`, `TestConfig_*`.
+- New behaviour gets a test (`go test ./...`); security rules especially. Test names: `TestTitan_*`, `TestHands_*`, `TestConfig_*`, `TestGateway_*`.
 - Run `gofmt -w .` before committing.

@@ -76,6 +76,8 @@ Open http://127.0.0.1:9910 and sign in as `wizard`, `sam` (family) or `alex` (fr
 - [docs/demo-unraid.md](docs/demo-unraid.md): a test on a copy of Wizard's Unraid with real models (`demo/unraid/run.sh`)
 - [docs/page.md](docs/page.md): the layout, caveman replies and Explain, the room and `/titan`, updates
 - [docs/cards.md](docs/cards.md): extra card info and "down because of something else"
+- [docs/auto.md](docs/auto.md): the owners' A.U.T.O tab (Wizard's machines, looks, fixes with a Yes)
+- [docs/gateway.md](docs/gateway.md): the run gateway shared with A.U.T.O and Overseer (start, follow, stop runs with a key)
 - [docs/overseer.md](docs/overseer.md): the event feed Overseer reads for training data, and `house_history` (looking back through Overseer)
 
 `go test ./...` runs the tests against fakes.

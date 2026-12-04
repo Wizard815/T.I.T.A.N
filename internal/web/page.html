@@ -197,6 +197,7 @@
     <a id="faith" class="hidden" href="#" target="_blank" rel="noopener">Ask FAITH</a>
     <button class="quiet" data-view="board" aria-current="page">Board</button>
     <button class="quiet hidden" data-view="owner" id="ownerTab">Owner</button>
+    <button class="quiet hidden" data-view="auto" id="autoTab" title="Wizard's machines, from A.U.T.O">A.U.T.O</button>
     <button class="quiet hidden" id="quietAll" title="Stop alerts and automatic fixes while you work on things">🤫 Quiet all</button>
     <button class="quiet" data-view="account">Account</button>
     <button class="quiet" id="signout">Sign out</button>
@@ -286,6 +287,29 @@
     </section>
   </div>
 
+  <div id="autoView" class="hidden">
+    <section aria-labelledby="autoTitle">
+      <h2 id="autoTitle">A.U.T.O</h2>
+      <p class="hint">Wizard's machines, from the A.U.T.O hub. Looks change nothing. A fix is offered to A.U.T.O and runs only after a Yes: <span id="autoYesHint">press Yes below, or on A.U.T.O's own page</span>. A.U.T.O keeps its own list of what each machine may do.</p>
+      <div class="mc"><button class="quiet" id="autoFleet">Machines</button><button class="quiet" id="autoProblems">Problems</button><span id="autoMsg" class="msg" role="status" aria-live="polite"></span></div>
+      <pre class="logs" id="autoOut" aria-live="polite">Press Machines or Problems.</pre>
+    </section>
+    <section aria-labelledby="autoAskTitle">
+      <h2 id="autoAskTitle">Ask A.U.T.O</h2>
+      <form id="autoForm">
+        <div><label for="autoOp">What</label><select id="autoOp"></select></div>
+        <div id="autoArgs" class="form-row" style="margin-top:8px"></div>
+        <button type="submit" style="margin-top:8px" id="autoGo">Start</button>
+        <p class="msg" id="autoFormMsg" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+    <section aria-labelledby="autoRunsTitle">
+      <h2 id="autoRunsTitle">Runs</h2>
+      <p class="hint">What you asked A.U.T.O for, newest first. Runs are kept until A.U.T.O restarts.</p>
+      <div class="tablewrap"><table><thead><tr><th>When</th><th>What</th><th>State</th><th>Answer</th><th></th></tr></thead><tbody id="autoRuns"></tbody></table></div>
+    </section>
+  </div>
+
   <section id="firstView" class="hidden" style="max-width:480px">
     <h2>Pick your own password</h2>
     <p class="hint" id="firstHint">Wizard reset your account. Pick a new password to carry on.</p>
@@ -350,6 +374,7 @@ function show(view) {
   $('loginView').classList.toggle('hidden', view !== 'login');
   $('boardView').classList.toggle('hidden', view !== 'board');
   $('ownerView').classList.toggle('hidden', view !== 'owner');
+  $('autoView').classList.toggle('hidden', view !== 'auto');
   $('accountView').classList.toggle('hidden', view !== 'account');
   $('firstView').classList.toggle('hidden', view !== 'first');
   $('nav').classList.toggle('hidden', view === 'login' || view === 'first');
@@ -360,10 +385,12 @@ function show(view) {
   clearInterval(roomTimer);
   clearInterval(srvTimer);
   clearInterval(actTimer);
+  clearInterval(autoTimer);
   if (view === 'board') { loadBoard(); timer = setInterval(loadBoard, 30000); loadRoom(); roomTimer = setInterval(loadRoom, 4000);
     if (me && me.server_view) { loadServer(); srvTimer = setInterval(loadServer, 5000); }
     loadActivity(); actTimer = setInterval(loadActivity, 10000); }
   if (view === 'owner') loadOwner();
+  if (view === 'auto') { loadAuto(); autoTimer = setInterval(loadAutoRuns, 3000); }
 }
 
 const ago = s => { const d = Math.max(0, Date.now() / 1000 - s); return d < 60 ? Math.round(d) + 's ago' : d < 3600 ? Math.round(d / 60) + ' min ago' : d < 172800 ? Math.round(d / 3600) + ' h ago' : Math.round(d / 86400) + ' days ago'; };
@@ -744,6 +771,75 @@ $('mcSwitch').addEventListener('click', async () => {
   try { showModelCalls((await api('/api/owner/model-calls', { method: 'PUT', body: { on } })).on); }
   catch (e) { $('mcMsg').textContent = e.message; }
 });
+// The A.U.T.O section (owners, when A.U.T.O is connected).
+let autoTimer, autoInfo = null;
+const autoWords = { queued: 'Queued', running: 'Running', waiting_for_approval: 'Waiting for a Yes', stopping: 'Stopping', completed: 'Done', failed: 'Failed', cancelled: 'Cancelled', interrupted: 'Interrupted' };
+function autoArgsFor(name) {
+  const op = (autoInfo.ops || []).find(o => o.name === name);
+  $('autoArgs').replaceChildren(...((op && op.args) || []).map(a => el('div', {},
+    el('label', { for: 'autoArg_' + a.name }, a.name + (a.required ? '' : ' (optional)')),
+    el('input', { id: 'autoArg_' + a.name, 'data-arg': a.name, placeholder: a.title, required: a.required ? 'required' : null, autocomplete: 'off' }))));
+  $('autoGo').textContent = op && op.changes ? 'Offer this fix' : 'Start';
+}
+async function loadAuto() {
+  try {
+    autoInfo = await api('/api/owner/auto');
+    $('autoYesHint').textContent = autoInfo.approve ? 'press Yes below, or on A.U.T.O\'s own page' : 'on A.U.T.O\'s own page (its key for T.I.T.A.N has no approve scope)';
+    const keep = $('autoOp').value;
+    $('autoOp').replaceChildren(...autoInfo.ops.map(o => el('option', { value: o.name }, o.name + ': ' + o.title)));
+    if (keep && autoInfo.ops.some(o => o.name === keep)) $('autoOp').value = keep;
+    autoArgsFor($('autoOp').value);
+    $('autoMsg').textContent = '';
+  } catch (e) { $('autoMsg').className = 'msg bad'; $('autoMsg').textContent = e.message; }
+  loadAutoRuns();
+}
+async function loadAutoRuns() {
+  let runs;
+  try { runs = (await api('/api/owner/auto/runs')).runs; } catch (e) { $('autoRuns').replaceChildren(el('tr', {}, el('td', { colspan: 5, class: 'hint' }, e.message))); return; }
+  const what = r => r.op + ' ' + Object.entries(r.args || {}).filter(([k]) => k !== 'why').map(([, v]) => v).join(' ');
+  $('autoRuns').replaceChildren(...(runs.length ? runs.map(r => {
+    const live = !['completed', 'failed', 'cancelled', 'interrupted'].includes(r.status);
+    const btns = [];
+    if (r.status === 'waiting_for_approval' && autoInfo && autoInfo.approve) {
+      btns.push(el('button', { class: 'small', onclick: () => autoAct(r, 'answer', { yes: true }) }, 'Yes'), ' ',
+        el('button', { class: 'quiet small', onclick: () => autoAct(r, 'answer', { yes: false }) }, 'No'), ' ');
+    }
+    if (live) btns.push(el('button', { class: 'quiet small', 'aria-label': 'Stop ' + what(r), onclick: () => autoAct(r, 'stop') }, 'Stop'));
+    const ans = r.error ? r.error.message : r.approval ? r.approval.text : (r.output || '');
+    return el('tr', {}, el('td', {}, ago(r.created_at / 1000)), el('td', {}, what(r)),
+      el('td', {}, el('span', { class: 'pill' + (r.status === 'completed' ? ' up' : r.status === 'failed' ? ' down' : live ? ' knock' : '') }, autoWords[r.status] || r.status)),
+      el('td', {}, el('details', {}, el('summary', {}, ans.split('\n')[0].slice(0, 90) || '–'), el('pre', { class: 'logs' }, ans))),
+      el('td', {}, ...btns));
+  }) : [el('tr', {}, el('td', { colspan: 5, class: 'hint' }, 'Nothing asked yet.'))]));
+}
+async function autoAct(r, what, body) {
+  try { await api('/api/owner/auto/runs/' + encodeURIComponent(r.run_id) + '/' + what, { method: 'POST', body: body || {} }); }
+  catch (e) { $('autoFormMsg').className = 'msg bad'; $('autoFormMsg').textContent = e.message; }
+  loadAutoRuns();
+}
+async function autoRead(op) {
+  $('autoMsg').className = 'msg'; $('autoMsg').textContent = 'Asking A.U.T.O…';
+  try { const r = await api('/api/owner/auto/read', { method: 'POST', body: { op } }); $('autoOut').textContent = r.output || (r.error && r.error.message) || 'No answer.'; $('autoMsg').textContent = ''; }
+  catch (e) { $('autoMsg').className = 'msg bad'; $('autoMsg').textContent = e.message; }
+}
+$('autoFleet').addEventListener('click', () => autoRead('fleet'));
+$('autoProblems').addEventListener('click', () => autoRead('problems'));
+$('autoOp').addEventListener('change', () => autoArgsFor($('autoOp').value));
+$('autoForm').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const args = {};
+  document.querySelectorAll('#autoArgs [data-arg]').forEach(i => { if (i.value.trim()) args[i.dataset.arg] = i.value.trim(); });
+  $('autoGo').disabled = true;
+  try {
+    const r = await api('/api/owner/auto/runs', { method: 'POST', body: { op: $('autoOp').value, args } });
+    $('autoFormMsg').className = 'msg good';
+    $('autoFormMsg').textContent = r.changes ? 'Offered. It runs after a Yes.' : 'Started. It shows under Runs.';
+    document.querySelectorAll('#autoArgs [data-arg]').forEach(i => { i.value = ''; });
+  } catch (e) { $('autoFormMsg').className = 'msg bad'; $('autoFormMsg').textContent = e.message; }
+  $('autoGo').disabled = false;
+  loadAutoRuns();
+});
+
 async function loadOwner() {
   api('/api/owner/model-calls').then(r => showModelCalls(r.on)).catch(e => { $('mcMsg').textContent = e.message; });
   try {
@@ -827,6 +923,7 @@ async function start() {
   $('whoami').textContent = me.name + ' · ' + me.role;
   $('menuWho').textContent = me.name;
   $('ownerTab').classList.toggle('hidden', me.role !== 'owner');
+  $('autoTab').classList.toggle('hidden', !me.auto);
   $('quietAll').classList.toggle('hidden', me.role !== 'owner');
   $('srv').classList.toggle('hidden', !me.server_view);
   try { $('srv').open = localStorage.getItem('titan.srv') !== '0'; } catch {}

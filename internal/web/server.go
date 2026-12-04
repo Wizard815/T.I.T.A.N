@@ -105,6 +105,18 @@ func (a *App) Handler() http.Handler {
 	m.Handle("DELETE /api/hooks/quiet/{service}", a.hookAuth(a.quietDelete))
 	m.Handle("GET /api/hooks/status", a.hookAuth(a.hookStatus))
 
+	// A.U.T.O section: owners only, through A.U.T.O's run gateway.
+	m.Handle("GET /api/owner/auto", a.signedIn(config.Owner, a.autoInfo))
+	m.Handle("POST /api/owner/auto/read", a.signedIn(config.Owner, a.autoRead))
+	m.Handle("GET /api/owner/auto/runs", a.signedIn(config.Owner, a.autoRuns))
+	m.Handle("POST /api/owner/auto/runs", a.signedIn(config.Owner, a.autoStart))
+	m.Handle("POST /api/owner/auto/runs/{id}/stop", a.signedIn(config.Owner, a.autoStop))
+	m.Handle("POST /api/owner/auto/runs/{id}/answer", a.signedIn(config.Owner, a.autoAnswer))
+	// T.I.T.A.N's own run gateway (TITAN_GATEWAY_KEY_<CALLER>).
+	if a.Gateway != nil {
+		a.Gateway.Register(m)
+	}
+
 	m.HandleFunc("GET /api/events", a.events)
 	return m
 }
@@ -219,7 +231,8 @@ func (a *App) me(w http.ResponseWriter, r *http.Request) {
 			runs = append(runs, map[string]string{"id": s.ID, "name": s.Name})
 		}
 	}
-	writeJSON(w, 200, map[string]any{"name": u.Name, "role": u.Role, "owner_name": a.OwnerName, "faith_url": a.FaithLink(u), "server_view": a.ServerView(u), "must_change": u.MustChange, "runs": runs})
+	writeJSON(w, 200, map[string]any{"name": u.Name, "role": u.Role, "owner_name": a.OwnerName, "faith_url": a.FaithLink(u), "server_view": a.ServerView(u), "must_change": u.MustChange, "runs": runs,
+		"auto": u.Role == config.Owner && !u.Room && a.autoOn()})
 }
 
 func (a *App) board(w http.ResponseWriter, r *http.Request) {

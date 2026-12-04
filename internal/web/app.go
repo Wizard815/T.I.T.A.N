@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/wizard815/titan/internal/gateway"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -55,6 +56,11 @@ type App struct {
 	ModelCalls *agent.Switch
 
 	Playbooks skills.Set // nil = the built-in ones
+
+	// Auto is A.U.T.O's run gateway, for the owners' A.U.T.O section.
+	Auto *gateway.Client
+	// Gateway is T.I.T.A.N's own run gateway; nil or keyless is off.
+	Gateway *gateway.Gateway
 
 	// Recheck is how long T.I.T.A.N waits after a fix, or after a service
 	// goes down, before checking again (30 s when 0). Labs set it shorter.
