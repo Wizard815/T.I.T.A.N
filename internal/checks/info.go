@@ -87,7 +87,11 @@ func (r *Runner) fact(ctx context.Context, in config.Info) (string, error) {
 		var v struct {
 			Running []struct{ Model, State string } `json:"running"`
 		}
-		if err := r.getJSON(ctx, strings.TrimRight(in.Argos.URL, "/")+"/running", nil, &v); err != nil {
+		var h map[string]string
+		if in.Argos.KeyEnv != "" {
+			h = map[string]string{"Authorization": "Bearer " + os.Getenv(in.Argos.KeyEnv)}
+		}
+		if err := r.getJSON(ctx, strings.TrimRight(in.Argos.URL, "/")+"/running", h, &v); err != nil {
 			return "", fmt.Errorf("argos: %w", err)
 		}
 		var names []string
