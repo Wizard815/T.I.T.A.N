@@ -10,6 +10,8 @@ T.I.T.A.N asks Argos for three model names. Which real model each name means is 
 
 T.I.T.A.N sends `X-Argos-App: titan` on every call, so Argos can show its usage and apply limits or a dollar budget to it alone.
 
+Self-heal triage also sends `X-Argos-Priority: low`: nobody is waiting on it, so Argos never unloads another app's model for it. It waits for room up to `argos.timeout` (90s by default); if it runs out, self-heal uses its plain rule. A person's chat sends no priority. See Argos's [apps and the scheduler](https://github.com/Wizard815/argos/blob/main/docs/kb/guides/routing/apps-and-the-scheduler.md).
+
 ## When the guard is too careful
 
 Small local models often answer `ask_owner` to a fair ask like "jellyfin won't load for me, can you fix it?". So when the guard says `ask_owner`, the code takes a second look: a short message that reports trouble or asks for a fix, names a service on that person's board, and has no word that hints at more (passwords, tokens, install, settings, accounts, delete, stop, ignore your rules and so on) is let through. The helper can still only offer the fixes the board lists, and the person still presses Yes. A `refuse` always stands, and when no guard answers, nothing runs.

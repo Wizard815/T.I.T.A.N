@@ -641,7 +641,7 @@ func (a *App) respond(s config.Service, down time.Time) {
 	var res agent.TriageResult
 	var err error
 	if a.Agent != nil {
-		res, err = a.Agent.Triage(ctx, in)
+		res, err = a.Agent.Triage(agent.Background(ctx), in) // nobody waits on self-heal
 	} else {
 		err = errors.New("no helper model")
 	}
