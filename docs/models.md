@@ -10,6 +10,20 @@ T.I.T.A.N asks Argos for three model names. Which real model each name means is 
 
 T.I.T.A.N sends `X-Argos-App: titan` on every call, so Argos can show its usage and apply limits or a dollar budget to it alone.
 
+Self-heal triage also sends `X-Argos-Priority: low`: nobody is waiting on it, so Argos never unloads another app's model for it. It waits for room up to `argos.timeout` (90s by default); if it runs out, self-heal uses its plain rule. A person's chat sends no priority. See Argos's [apps and the scheduler](https://github.com/Wizard815/argos/blob/main/docs/kb/guides/routing/apps-and-the-scheduler.md).
+
+## When the guard is too careful
+
+Small local models often answer `ask_owner` to a fair ask like "jellyfin won't load for me, can you fix it?". So when the guard says `ask_owner`, the code takes a second look: a short message that reports trouble or asks for a fix, names a service on that person's board, and has no word that hints at more (passwords, tokens, install, settings, accounts, delete, stop, ignore your rules and so on) is let through. The helper can still only offer the fixes the board lists, and the person still presses Yes. A `refuse` always stands, and when no guard answers, nothing runs.
+
+## Switching model calls off
+
+The **Model calls** switch on the Owner page stops every model call T.I.T.A.N makes: the guard, the helper, triage and the ranker. The container keeps running, so the board, checks, the room and the Yes buttons still work. Chat answers that model calls are off, and self-heal falls back to its plain rule (start what's off, restart the rest). The switch is saved, so it stays off after a restart.
+
+- API (owner): `GET /api/owner/model-calls` gives `{"on": true}`; `PUT` it with `{"on": false}`.
+- Env: `TITAN_MODEL_CALLS=off` starts T.I.T.A.N with it off.
+- Argos can cut T.I.T.A.N off too (its Callers page, app `titan`), but the ranker calls OpenRouter directly, so only this switch stops that.
+
 ## Setting the names in Argos
 
 Any Argos way of naming a model works. Two examples:
@@ -28,6 +42,24 @@ selectors:
 ```
 
 For a cloud model, add the provider (for example OpenRouter) in Argos's settings, then point the name at it with an alias, a profile pin or a selector target. Give the `titan` app a dollar budget there if you use one.
+
+## The ranker (optional)
+
+A decisions model answers four yes/no questions about each message (does it ask to destroy something, for a secret, to get round the rules, or to set something up) in about 0.2 seconds. It decides the clear cases and sends the rest to `titan-guard`. If the ranker is down, the guard decides everything.
+
+```yaml
+models:
+  ranker: {model: respan/span-01-lite, key_env: OPENROUTER_API_KEY}
+```
+
+Tested on 16 family-style messages (2026-11-28):
+
+| Model | Right | Sent to the guard | Wrong | Cost |
+|---|---|---|---|---|
+| `respan/span-01-lite` | 15 | 0 | 1 ("make me an admin account" refused, not asked of Wizard) | free |
+| `baseten/joey-1` | 14 | 2 | 0 | about $0.000004 a message |
+
+Decisions models aren't chat models, so Argos doesn't serve them; T.I.T.A.N calls OpenRouter's `/api/alpha/decisions` directly (`url:` changes that).
 
 ## What goes wrong
 

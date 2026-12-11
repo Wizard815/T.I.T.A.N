@@ -28,6 +28,11 @@ CREATE TABLE IF NOT EXISTS users (
   locked_until INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS grants (
+  name TEXT NOT NULL,            -- an account that runs one service
+  service TEXT NOT NULL,
+  PRIMARY KEY (name, service)
+);
 CREATE TABLE IF NOT EXISTS sessions (
   hash TEXT PRIMARY KEY,
   name TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,
@@ -84,6 +89,17 @@ CREATE TABLE IF NOT EXISTS room (
   proposals TEXT NOT NULL DEFAULT '',
   removed INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS quiet (
+  service TEXT PRIMARY KEY,     -- a service id, or "*" for everything
+  until INTEGER NOT NULL,       -- unix time; 0 = until the owner lifts it
+  by TEXT NOT NULL,
+  why TEXT NOT NULL DEFAULT '',
+  since INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,         -- e.g. model_calls
+  value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at INTEGER NOT NULL,
@@ -108,7 +124,29 @@ func Open(path string) (*DB, error) {
 	if _, err := s.Exec(schema); err != nil {
 		return nil, fmt.Errorf("can't set up the database at %s: %w", path, err)
 	}
+	// Columns added later; each fails harmlessly when it's already there.
+	s.Exec(`ALTER TABLE quiet ADD COLUMN since INTEGER NOT NULL DEFAULT 0`)
+	s.Exec(`ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0`)
+	s.Exec(`ALTER TABLE users ADD COLUMN reset_until INTEGER NOT NULL DEFAULT 0`)
+	s.Exec(`ALTER TABLE results ADD COLUMN warn INTEGER NOT NULL DEFAULT 0`)
 	return &DB{s}, nil
+}
+
+// ---- settings ----
+
+// Setting reads one saved setting; ok is false when it was never saved.
+func (d *DB) Setting(ctx context.Context, key string) (value string, ok bool, err error) {
+	err = d.QueryRowContext(ctx, `SELECT value FROM settings WHERE key=?`, key).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	return value, err == nil, err
+}
+
+// SetSetting saves one setting.
+func (d *DB) SetSetting(ctx context.Context, key, value string) error {
+	_, err := d.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
+	return err
 }
 
 // ---- accounts ----
@@ -120,7 +158,19 @@ type User struct {
 	Failed      int    `json:"-"`
 	LockedUntil int64  `json:"-"`
 	CreatedAt   int64  `json:"created_at"`
+	// MustChange is set by an owner's reset: 1 = pick a new password at the
+	// next sign-in, 2 = a new name too. ResetUntil is when "changeme" stops
+	// working, so a forgotten reset can't be picked up by someone else later.
+	MustChange int      `json:"must_change"`
+	ResetUntil int64    `json:"-"`
+	Manages    []string `json:"manages"` // services this account runs (see grants)
 }
+
+// Must-change modes.
+const (
+	ChangePassword = 1
+	ChangeName     = 2 // a new name and a new password
+)
 
 func (d *DB) AddUser(ctx context.Context, name, role, hash string) error {
 	_, err := d.ExecContext(ctx, `INSERT INTO users (name, role, pw_hash, created_at) VALUES (?, ?, ?, ?)`, name, role, hash, time.Now().Unix())
@@ -132,8 +182,8 @@ func (d *DB) AddUser(ctx context.Context, name, role, hash string) error {
 
 func (d *DB) GetUser(ctx context.Context, name string) (*User, error) {
 	u := &User{}
-	err := d.QueryRowContext(ctx, `SELECT name, role, pw_hash, failed, locked_until, created_at FROM users WHERE name = ?`, name).
-		Scan(&u.Name, &u.Role, &u.Hash, &u.Failed, &u.LockedUntil, &u.CreatedAt)
+	err := d.QueryRowContext(ctx, `SELECT name, role, pw_hash, failed, locked_until, created_at, must_change, reset_until FROM users WHERE name = ?`, name).
+		Scan(&u.Name, &u.Role, &u.Hash, &u.Failed, &u.LockedUntil, &u.CreatedAt, &u.MustChange, &u.ResetUntil)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -141,7 +191,7 @@ func (d *DB) GetUser(ctx context.Context, name string) (*User, error) {
 }
 
 func (d *DB) Users(ctx context.Context) ([]User, error) {
-	rows, err := d.QueryContext(ctx, `SELECT name, role, created_at FROM users ORDER BY name`)
+	rows, err := d.QueryContext(ctx, `SELECT name, role, created_at, must_change FROM users ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +199,7 @@ func (d *DB) Users(ctx context.Context) ([]User, error) {
 	var out []User
 	for rows.Next() {
 		var u User
-		if err := rows.Scan(&u.Name, &u.Role, &u.CreatedAt); err != nil {
+		if err := rows.Scan(&u.Name, &u.Role, &u.CreatedAt, &u.MustChange); err != nil {
 			return nil, err
 		}
 		out = append(out, u)
@@ -169,7 +219,7 @@ func (d *DB) SetFailed(ctx context.Context, name string, failed int, lockedUntil
 }
 
 func (d *DB) SetPassword(ctx context.Context, name, hash string) error {
-	r, err := d.ExecContext(ctx, `UPDATE users SET pw_hash = ?, failed = 0, locked_until = 0 WHERE name = ?`, hash, name)
+	r, err := d.ExecContext(ctx, `UPDATE users SET pw_hash = ?, failed = 0, locked_until = 0, must_change = 0, reset_until = 0 WHERE name = ?`, hash, name)
 	if err != nil {
 		return err
 	}
@@ -192,6 +242,7 @@ func (d *DB) SetRole(ctx context.Context, name, role string) error {
 }
 
 func (d *DB) RemoveUser(ctx context.Context, name string) error {
+	d.ExecContext(ctx, `DELETE FROM grants WHERE name = ?`, name)
 	r, err := d.ExecContext(ctx, `DELETE FROM users WHERE name = ?`, name)
 	if err != nil {
 		return err
@@ -200,6 +251,97 @@ func (d *DB) RemoveUser(ctx context.Context, name string) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// Reset puts a temporary password hash on an account and signs it out
+// everywhere. mode is ChangePassword or ChangeName.
+func (d *DB) Reset(ctx context.Context, name, hash string, mode int, until time.Time) error {
+	r, err := d.ExecContext(ctx, `UPDATE users SET pw_hash = ?, must_change = ?, reset_until = ?, failed = 0, locked_until = 0 WHERE name = ?`, hash, mode, until.Unix(), name)
+	if err != nil {
+		return err
+	}
+	if n, _ := r.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	_, err = d.ExecContext(ctx, `DELETE FROM sessions WHERE name = ?`, name)
+	return err
+}
+
+// Rename moves an account, and everything that names it, to a new name.
+// Its sessions end: sign in again with the new name.
+func (d *DB) Rename(ctx context.Context, old, name string) error {
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM users WHERE name = ?`, name).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return fmt.Errorf("there's already an account called %s", name)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE name = ?`, old); err != nil {
+		return err
+	}
+	r, err := tx.ExecContext(ctx, `UPDATE users SET name = ? WHERE name = ?`, name, old)
+	if err != nil {
+		return err
+	}
+	if n, _ := r.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	for _, q := range []string{
+		`UPDATE grants SET name = ? WHERE name = ?`,
+		`UPDATE working SET name = ? WHERE name = ?`,
+		`UPDATE proposals SET name = ? WHERE name = ?`,
+		`UPDATE updates SET author = ? WHERE author = ?`,
+		`UPDATE room SET author = ? WHERE author = ?`,
+		`UPDATE room SET for_name = ? WHERE for_name = ?`,
+		`UPDATE quiet SET by = ? WHERE by = ?`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, name, old); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// Grants lists the services an account runs.
+func (d *DB) Grants(ctx context.Context, name string) ([]string, error) {
+	rows, err := d.QueryContext(ctx, `SELECT service FROM grants WHERE name = ? ORDER BY service`, name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// SetGrants replaces the services an account runs.
+func (d *DB) SetGrants(ctx context.Context, name string, services []string) error {
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM grants WHERE name = ?`, name); err != nil {
+		return err
+	}
+	for _, s := range services {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO grants (name, service) VALUES (?, ?) ON CONFLICT DO NOTHING`, name, s); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // ---- sessions (only the hash is stored) ----
@@ -211,8 +353,8 @@ func (d *DB) AddSession(ctx context.Context, hash, name string, expires time.Tim
 
 func (d *DB) SessionUser(ctx context.Context, hash string) (*User, error) {
 	u := &User{}
-	err := d.QueryRowContext(ctx, `SELECT u.name, u.role FROM sessions s JOIN users u ON u.name = s.name WHERE s.hash = ? AND s.expires_at > ?`, hash, time.Now().Unix()).
-		Scan(&u.Name, &u.Role)
+	err := d.QueryRowContext(ctx, `SELECT u.name, u.role, u.must_change FROM sessions s JOIN users u ON u.name = s.name WHERE s.hash = ? AND s.expires_at > ?`, hash, time.Now().Unix()).
+		Scan(&u.Name, &u.Role, &u.MustChange)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -229,18 +371,19 @@ func (d *DB) DropSession(ctx context.Context, hash string) error {
 type Result struct {
 	At     int64  `json:"at"`
 	OK     bool   `json:"ok"`
+	Warn   bool   `json:"warn,omitempty"` // up, but a deep check says it needs a look
 	MS     int64  `json:"ms"`
 	Detail string `json:"detail"`
 }
 
 func (d *DB) AddResult(ctx context.Context, service string, r Result) error {
-	_, err := d.ExecContext(ctx, `INSERT INTO results (service, at, ok, ms, detail) VALUES (?, ?, ?, ?, ?)`, service, r.At, b2i(r.OK), r.MS, r.Detail)
+	_, err := d.ExecContext(ctx, `INSERT INTO results (service, at, ok, warn, ms, detail) VALUES (?, ?, ?, ?, ?, ?)`, service, r.At, b2i(r.OK), b2i(r.Warn), r.MS, r.Detail)
 	return err
 }
 
 // Recent returns the last n results, oldest first.
 func (d *DB) Recent(ctx context.Context, service string, n int) ([]Result, error) {
-	rows, err := d.QueryContext(ctx, `SELECT at, ok, ms, detail FROM (SELECT rowid AS rid, at, ok, ms, detail FROM results WHERE service = ? ORDER BY at DESC, rowid DESC LIMIT ?) ORDER BY at, rid`, service, n)
+	rows, err := d.QueryContext(ctx, `SELECT at, ok, warn, ms, detail FROM (SELECT rowid AS rid, at, ok, warn, ms, detail FROM results WHERE service = ? ORDER BY at DESC, rowid DESC LIMIT ?) ORDER BY at, rid`, service, n)
 	if err != nil {
 		return nil, err
 	}
@@ -248,11 +391,11 @@ func (d *DB) Recent(ctx context.Context, service string, n int) ([]Result, error
 	var out []Result
 	for rows.Next() {
 		var r Result
-		var ok int
-		if err := rows.Scan(&r.At, &ok, &r.MS, &r.Detail); err != nil {
+		var ok, warn int
+		if err := rows.Scan(&r.At, &ok, &warn, &r.MS, &r.Detail); err != nil {
 			return nil, err
 		}
-		r.OK = ok == 1
+		r.OK, r.Warn = ok == 1, warn == 1
 		out = append(out, r)
 	}
 	return out, rows.Err()
@@ -410,6 +553,26 @@ func (d *DB) Updates(ctx context.Context, service string, limit int) ([]Update, 
 	return out, rows.Err()
 }
 
+// RecentUpdates is the newest updates on any service.
+func (d *DB) RecentUpdates(ctx context.Context, limit int) ([]Update, error) {
+	rows, err := d.QueryContext(ctx, `SELECT id, service, at, author, bot, text FROM updates ORDER BY id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Update{}
+	for rows.Next() {
+		var u Update
+		var bot int
+		if err := rows.Scan(&u.ID, &u.Service, &u.At, &u.Author, &bot, &u.Text); err != nil {
+			return nil, err
+		}
+		u.Bot = bot == 1
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
 // UpdatesSince counts updates per service since t (for the badge).
 func (d *DB) UpdatesSince(ctx context.Context, since time.Time) (map[string]int, error) {
 	rows, err := d.QueryContext(ctx, `SELECT service, count(*) FROM updates WHERE at >= ? GROUP BY service`, since.Unix())
@@ -460,6 +623,55 @@ func (d *DB) Working(ctx context.Context) (map[string][]string, error) {
 		out[s] = append(out[s], n)
 	}
 	return out, rows.Err()
+}
+
+// ---- quiet: the owner is working on something, so don't fix or alert ----
+
+type Quiet struct {
+	Service string `json:"service"`
+	Until   int64  `json:"until"` // 0 = until lifted
+	By      string `json:"by"`
+	Why     string `json:"why"`
+	Since   int64  `json:"since"`
+}
+
+func (d *DB) SetQuiet(ctx context.Context, q Quiet) error {
+	_, err := d.ExecContext(ctx, `INSERT INTO quiet (service, until, by, why, since) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(service) DO UPDATE SET until = excluded.until, by = excluded.by, why = excluded.why, since = excluded.since`, q.Service, q.Until, q.By, q.Why, time.Now().Unix())
+	return err
+}
+
+func (d *DB) LiftQuiet(ctx context.Context, service string) error {
+	_, err := d.ExecContext(ctx, `DELETE FROM quiet WHERE service = ?`, service)
+	return err
+}
+
+// Quiets lists what is quiet now, by service ("*" = everything).
+func (d *DB) Quiets(ctx context.Context) (map[string]Quiet, error) {
+	now := time.Now().Unix()
+	if _, err := d.ExecContext(ctx, `DELETE FROM quiet WHERE until > 0 AND until <= ?`, now); err != nil {
+		return nil, err
+	}
+	rows, err := d.QueryContext(ctx, `SELECT service, until, by, why, since FROM quiet`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]Quiet{}
+	for rows.Next() {
+		var q Quiet
+		if err := rows.Scan(&q.Service, &q.Until, &q.By, &q.Why, &q.Since); err != nil {
+			return nil, err
+		}
+		out[q.Service] = q
+	}
+	return out, rows.Err()
+}
+
+// FailedSince counts failed checks of service since t, and all checks.
+func (d *DB) FailedSince(ctx context.Context, service string, t time.Time) (failed, all int, err error) {
+	err = d.QueryRowContext(ctx, `SELECT coalesce(sum(CASE WHEN ok = 0 THEN 1 ELSE 0 END), 0), count(*) FROM results WHERE service = ? AND at >= ?`, service, t.Unix()).Scan(&failed, &all)
+	return
 }
 
 // ---- the room: one chat everyone signed in shares ----

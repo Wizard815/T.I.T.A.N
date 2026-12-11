@@ -3,19 +3,27 @@
 package web
 
 import (
+	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/wizard815/titan/internal/gateway"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/wizard815/titan/internal/agent"
 	"github.com/wizard815/titan/internal/auth"
@@ -24,6 +32,7 @@ import (
 	"github.com/wizard815/titan/internal/db"
 	"github.com/wizard815/titan/internal/hands"
 	"github.com/wizard815/titan/internal/redact"
+	"github.com/wizard815/titan/internal/skills"
 )
 
 // App holds everything and implements agent.Tools.
@@ -36,14 +45,36 @@ type App struct {
 	Agent       *agent.Agent
 	HTTP        *http.Client
 	ExportToken string // Overseer's bearer token for /api/events
+	HookToken   string // Hermes's bearer token for /api/hooks/*
 	GlanceToken string // DASH's bearer token for /api/glance (read-only)
-	Salt        string // for pseudonyms in events
-	OwnerName   string // shown to people, e.g. "Wizard"
-	Secure      bool   // Secure cookies (behind HTTPS)
+	// OverseerToken is T.I.T.A.N's lookup token for Overseer (house_history).
+	OverseerToken string
+	Salt          string // for pseudonyms in events
+	OwnerName     string // shown to people, e.g. "Wizard"
+	Secure        bool   // Secure cookies (behind HTTPS)
+	// ModelCalls is the owner's "Model calls" switch, shared with the
+	// models and the ranker (see models.go).
+	ModelCalls *agent.Switch
 
-	recheck time.Duration // wait after a fix before checking again
-	wg      sync.WaitGroup
-	room    room
+	Playbooks skills.Set // nil = the built-in ones
+
+	// Auto is A.U.T.O's run gateway, for the owners' A.U.T.O section.
+	Auto *gateway.Client
+	// Gateway is T.I.T.A.N's own run gateway; nil or keyless is off.
+	Gateway *gateway.Gateway
+
+	// Recheck is how long T.I.T.A.N waits after a fix, or after a service
+	// goes down, before checking again (30 s when 0). Labs set it shorter.
+	Recheck time.Duration
+	// HealEvery is how often T.I.T.A.N may heal one service by itself (an
+	// hour when 0). Labs that run a month in an hour set it shorter.
+	HealEvery time.Duration
+	recheck   time.Duration // tests
+	wg        sync.WaitGroup
+	healMu    sync.Mutex
+	healed    map[string]time.Time // service id -> when T.I.T.A.N last looked at it by itself
+	upAt      map[string]time.Time // service id -> when the board last saw it come back
+	room      room
 }
 
 var labels = map[string]string{
@@ -63,11 +94,35 @@ func (a *App) sees(s config.Service, u agent.User) bool {
 	if u.Room && s.Person != "" {
 		return false
 	}
+	if s.Person == "" && s.Check.Found == "" && u.Runs(s.ID) {
+		return true
+	}
 	return s.Visible(u.Role, u.Name)
 }
 
+// allows is the one fix rule. Someone handed a service to run gets every
+// fix listed on it, as the owner would; the allowlist still decides what
+// those are.
 func (a *App) allows(s config.Service, u agent.User, act string) bool {
-	return a.sees(s, u) && s.Allows(u.Role, u.Name, act)
+	if !a.sees(s, u) {
+		return false
+	}
+	if s.Person == "" && s.Check.Found == "" && u.Runs(s.ID) {
+		return s.Allows(config.Owner, u.Name, act)
+	}
+	return s.Allows(u.Role, u.Name, act)
+}
+
+// Runnable lists the services an owner may hand to someone to run: listed
+// ones, not personal, not found containers.
+func (a *App) Runnable() []config.Service {
+	var out []config.Service
+	for _, s := range a.Cfg.Services {
+		if s.Person == "" {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func (a *App) find(id string) (config.Service, bool) {
@@ -81,24 +136,36 @@ func (a *App) find(id string) (config.Service, bool) {
 
 // ---- the board ----
 
+// Mark is an update shown on the uptime bar at the time it was posted.
+type Mark struct {
+	At   int64  `json:"at"`
+	Who  string `json:"who"`
+	Text string `json:"text"`
+}
+
 type Card struct {
 	ID        string             `json:"id"`
 	Name      string             `json:"name"`
 	Group     string             `json:"group"`
 	About     string             `json:"about,omitempty"`
 	Personal  bool               `json:"personal,omitempty"`
-	Status    string             `json:"status"` // up | down | pending
+	Status    string             `json:"status"`         // up | down | pending
+	Warn      bool               `json:"warn,omitempty"` // up, but a deep check says it needs a look
 	Detail    string             `json:"detail"`
 	CheckedAt int64              `json:"checked_at,omitempty"`
 	MS        int64              `json:"ms,omitempty"`
 	Uptime    map[string]float64 `json:"uptime"`          // "24h", "7d", "30d": 0-100, or -1
+	Quiet     *db.Quiet          `json:"quiet,omitempty"` // the owner is working on it
+	BeatAt    []int64            `json:"beat_at"`         // when each beat was checked
+	Runs      bool               `json:"runs,omitempty"`  // the owner handed this person the service to run
+	Marks     []Mark             `json:"marks"`           // updates and log lines posted in the beats' time span
 	Beats     []int              `json:"beats"`           // newest last: 1 up, 0 down
+	BeatWarn  []bool             `json:"beat_warn"`       // per beat: up but needed a look
 	Info      []string           `json:"info"`            // extra facts ("2 people watching")
 	Cause     string             `json:"cause,omitempty"` // down because this service is down
 	Updates   int                `json:"updates_24h"`     // updates in the last day
 	Working   []string           `json:"working"`         // who said they're on it
 	Actions   []ActionView       `json:"actions"`
-	Link      string             `json:"link,omitempty"` // the Open button
 	Found     bool               `json:"found,omitempty"`
 }
 
@@ -117,14 +184,27 @@ func (a *App) Board(ctx context.Context, u agent.User) ([]Card, error) {
 	if err != nil {
 		return nil, err
 	}
+	quiets, err := a.DB.Quiets(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var out []Card
 	for _, s := range a.Runner.Services() {
 		if !a.sees(s, u) {
 			continue
 		}
-		c := Card{ID: s.ID, Name: s.Name, Group: s.Group, About: s.About, Personal: s.Person != "", Status: "pending", Detail: "Not checked yet", Uptime: map[string]float64{}, Beats: []int{}, Info: a.Runner.Facts(s.ID), Link: s.Link, Found: s.Check.Found != ""}
+		c := Card{ID: s.ID, Name: s.Name, Group: s.Group, About: s.About, Personal: s.Person != "", Status: "pending", Detail: "Not checked yet", Uptime: map[string]float64{}, Beats: []int{}, Info: a.Runner.Facts(s.ID), Found: s.Check.Found != ""}
 		if c.Info == nil {
 			c.Info = []string{}
+		}
+		if q, ok := quiets[s.ID]; ok {
+			c.Quiet = &q
+		} else if q, ok := quiets["*"]; ok {
+			c.Quiet = &q
+		}
+		c.Runs = u.Runs(s.ID)
+		if c.Quiet != nil && u.Role != config.Owner && !c.Runs {
+			c.Quiet = &db.Quiet{Service: c.Quiet.Service, Until: c.Quiet.Until} // who and why are the owner's
 		}
 		c.Updates, c.Working = counts[s.ID], working[s.ID]
 		if c.Working == nil {
@@ -134,12 +214,31 @@ func (a *App) Board(ctx context.Context, u agent.User) ([]Card, error) {
 		if err != nil {
 			return nil, err
 		}
+		c.Marks = []Mark{}
 		for _, r := range recent {
 			c.Beats = append(c.Beats, map[bool]int{true: 1, false: 0}[r.OK])
+			c.BeatWarn = append(c.BeatWarn, r.OK && r.Warn)
+			c.BeatAt = append(c.BeatAt, r.At)
+		}
+		if len(recent) > 0 {
+			ups, err := a.DB.Updates(ctx, s.ID, 30)
+			if err != nil {
+				return nil, err
+			}
+			for _, up := range ups {
+				if up.At >= recent[0].At {
+					who := up.Author
+					if up.Bot {
+						who = "T.I.T.A.N"
+					}
+					c.Marks = append(c.Marks, Mark{At: up.At, Who: who, Text: up.Text})
+				}
+			}
 		}
 		if n := len(recent); n > 0 {
 			last := recent[n-1]
 			c.Status, c.Detail, c.CheckedAt, c.MS = map[bool]string{true: "up", false: "down"}[last.OK], last.Detail, last.At, last.MS
+			c.Warn = last.OK && last.Warn
 			if !last.OK {
 				c.Cause = a.Runner.Cause(s)
 			}
@@ -193,20 +292,23 @@ func (a *App) Status(ctx context.Context, u agent.User) (string, error) {
 		ID      string   `json:"id"`
 		Name    string   `json:"name"`
 		Status  string   `json:"status"`
+		Warn    bool     `json:"needs_a_look,omitempty"`
 		Detail  string   `json:"detail"`
 		Checked string   `json:"checked,omitempty"`
 		Up24h   float64  `json:"uptime_24h_percent"`
 		Info    []string `json:"info,omitempty"`
 		Cause   string   `json:"down_because_this_is_down,omitempty"`
+		Join    string   `json:"how_to_join,omitempty"`
 		Fixes   []string `json:"fixes_allowed"`
 	}
 	rows := []row{}
 	for _, c := range cards {
-		r := row{ID: c.ID, Name: c.Name, Status: c.Status, Detail: c.Detail, Up24h: c.Uptime["24h"], Info: c.Info, Cause: c.Cause, Fixes: []string{}}
+		r := row{ID: c.ID, Name: c.Name, Status: c.Status, Warn: c.Warn, Detail: c.Detail, Up24h: c.Uptime["24h"], Info: c.Info, Cause: c.Cause, Fixes: []string{}}
 		if c.CheckedAt > 0 {
 			r.Checked = checks.Ago(time.Since(time.Unix(c.CheckedAt, 0))) + " ago"
 		}
 		s, _ := a.find(c.ID)
+		r.Join = s.Join
 		for _, act := range append([]string{config.ActCheck}, s.Actions...) {
 			if a.allows(s, u, act) && !contains(r.Fixes, act) {
 				r.Fixes = append(r.Fixes, act)
@@ -245,7 +347,7 @@ func (a *App) Problems(ctx context.Context, u agent.User, id string) (string, er
 }
 
 func (a *App) logs(ctx context.Context, s config.Service) ([]string, error) {
-	rep, err := a.Hands.Do(ctx, hands.OpLogs, s.Container)
+	rep, err := a.Hands.DoOn(ctx, s.Host, hands.OpLogs, s.Container)
 	if err != nil {
 		return nil, err
 	}
@@ -383,7 +485,7 @@ func (a *App) Decide(ctx context.Context, u agent.User, id string, yes bool, via
 		}
 		if n >= a.Cfg.Limits.PerHour {
 			a.DB.Claim(ctx, id, "declined")
-			a.note(ctx, "limit", u.Name, fmt.Sprintf("Wanted to %s again, but it has been done %d times this hour.", strings.ToLower(proposalLabel(p.Action, s.Name)), n))
+			a.note(ctx, "limit", u.Name, fmt.Sprintf("Wanted to %s again, but it has been done %d times this hour.", lowerFirst(proposalLabel(p.Action, s.Name)), n))
 			return "", fmt.Errorf("%s has had that %d times this hour, which is the limit. I've told %s.", s.Name, n, a.OwnerName)
 		}
 	}
@@ -399,7 +501,7 @@ func (a *App) Decide(ctx context.Context, u agent.User, id string, yes bool, via
 	a.DB.Finish(ctx, id, state, msg)
 	if p.Action != config.ActCheck {
 		verb := map[string]string{"done": "asked T.I.T.A.N to", "failed": "tried to"}[state]
-		a.post(ctx, s.ID, fmt.Sprintf("%s %s %s: %s", u.Name, verb, strings.ToLower(proposalLabel(p.Action, s.Name)), msg))
+		a.post(ctx, s.ID, fmt.Sprintf("%s %s %s: %s", u.Name, verb, lowerFirst(proposalLabel(p.Action, s.Name)), msg))
 	}
 	a.event(ctx, "action", map[string]any{"who": a.who(u.Name), "role": u.Role, "service": s.ID, "action": p.Action, "state": state, "result": msg, "via": via})
 	if err != nil {
@@ -420,14 +522,14 @@ func (a *App) run(ctx context.Context, s config.Service, action string) (string,
 			op = map[string]string{config.ActStart: hands.OpAMPStart, config.ActRestart: hands.OpAMPRestart}[action]
 			target = s.AMP
 		}
-		rep, err := a.Hands.Do(ctx, op, target)
+		rep, err := a.Hands.DoOn(ctx, s.Host, op, target)
 		if err != nil {
 			return "", err
 		}
 		a.later(s)
 		return rep.Message + " I'll check it again in a moment.", nil
 	case config.ActSync:
-		rep, err := a.Hands.Do(ctx, hands.OpSync, s.Sync)
+		rep, err := a.Hands.DoOn(ctx, s.Host, hands.OpSync, s.Sync)
 		if err != nil {
 			return "", err
 		}
@@ -437,12 +539,43 @@ func (a *App) run(ctx context.Context, s config.Service, action string) (string,
 	return "", fmt.Errorf("%s isn't something T.I.T.A.N can run", action)
 }
 
+// wait is how long to give a service before checking it again.
+func (a *App) wait() time.Duration {
+	switch {
+	case a.recheck > 0:
+		return a.recheck
+	case a.Recheck > 0:
+		return a.Recheck
+	}
+	return 30 * time.Second
+}
+
+// healWindow says the heal window in words: "this hour", or "in the last 2m".
+func healWindow(d time.Duration) string {
+	if d == time.Hour {
+		return "this hour"
+	}
+	w := d.String() // 2m0s, 1m30s, 3h0m0s
+	if strings.HasSuffix(w, "m0s") {
+		w = strings.TrimSuffix(w, "0s")
+	}
+	if strings.HasSuffix(w, "h0m") {
+		w = strings.TrimSuffix(w, "0m")
+	}
+	return "in the last " + w
+}
+
+// healEvery is the shortest time between two heals of one service.
+func (a *App) healEvery() time.Duration {
+	if a.HealEvery > 0 {
+		return a.HealEvery
+	}
+	return time.Hour
+}
+
 // later re-checks a service after a fix has had time to work.
 func (a *App) later(s config.Service) {
-	d := a.recheck
-	if d == 0 {
-		d = 30 * time.Second
-	}
+	d := a.wait()
 	a.wg.Add(1)
 	go func() {
 		defer a.wg.Done()
@@ -451,6 +584,187 @@ func (a *App) later(s config.Service) {
 		defer cancel()
 		a.Runner.CheckOne(ctx, s)
 	}()
+}
+
+// respond is T.I.T.A.N looking at something that went down by itself. It
+// waits one check (a blip often clears), then triage reads the check, the
+// logs and the playbook and says whether a simple fix should help. If so
+// and self-heal is on, it runs that fix once (once an hour at most per
+// service) and the usual re-check says whether it worked; if not, the
+// owner gets told why. Nothing happens while the service is quiet.
+func (a *App) respond(s config.Service, down time.Time) {
+	d := a.wait()
+	time.Sleep(d)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	if a.quiet(ctx, s.ID) {
+		return
+	}
+	r := a.Runner.CheckOne(ctx, s)
+	if r.OK {
+		return
+	}
+	var fixes []string
+	if a.Cfg.Heals(s) {
+		for _, act := range []string{config.ActStart, config.ActRestart} {
+			if contains(s.Actions, act) {
+				fixes = append(fixes, act)
+			}
+		}
+	}
+	a.healMu.Lock()
+	if a.healed == nil {
+		a.healed = map[string]time.Time{}
+	}
+	t, again := a.healed[s.ID]
+	again = again && time.Since(t) < a.healEvery()
+	a.healMu.Unlock()
+	if again {
+		when := healWindow(a.healEvery())
+		a.post(ctx, s.ID, "Still down. T.I.T.A.N already looked at it "+when+", so it's left for "+a.OwnerName+".")
+		a.hook(ctx, "needs_owner", s, r.Detail, "Still down after T.I.T.A.N looked at it "+when+".")
+		return
+	}
+	a.healMu.Lock()
+	a.healed[s.ID] = time.Now()
+	a.healMu.Unlock()
+
+	in := agent.TriageInput{Name: s.Name, Detail: r.Detail, Fixes: fixes}
+	if s.Container != "" && s.Check.Found == "" {
+		in.Logs, _ = a.logs(ctx, s) // titan-hands says no unless logs are allowed for it
+	}
+	owner := agent.User{Name: "titan", Role: config.Owner}
+	for _, n := range a.SkillsAbout(owner, s.ID+" "+s.Name) {
+		if body, err := a.Skill(owner, n); err == nil {
+			in.Playbooks += body + "\n"
+		}
+	}
+	var res agent.TriageResult
+	var err error
+	if a.Agent != nil {
+		res, err = a.Agent.Triage(agent.Background(ctx), in) // nobody waits on self-heal
+	} else {
+		err = errors.New("no helper model")
+	}
+	if err != nil {
+		// No model to ask: the plain rule (start what's off, restart the rest).
+		res = agent.TriageResult{Why: "T.I.T.A.N couldn't think it through (" + err.Error() + ")."}
+		if len(fixes) > 0 {
+			res.Fix = healAction(s, r.Detail)
+		}
+	}
+	a.event(ctx, "triage", map[string]any{"service": s.ID, "detail": r.Detail, "fix": res.Fix, "why": res.Why, "model": res.Model, "logs": len(in.Logs) > 0})
+	if res.Fix == "" {
+		msg := "T.I.T.A.N looked: needs " + a.OwnerName + ". " + res.Why
+		if !a.Cfg.Heals(s) && s.Check.Found == "" && len(s.Actions) > 0 && err == nil {
+			msg += " (Self-heal is off for this one.)"
+		}
+		a.post(ctx, s.ID, msg)
+		a.note(ctx, "needs_owner", "titan", s.Name+": "+res.Why)
+		a.hook(ctx, "needs_owner", s, r.Detail, res.Why)
+		return
+	}
+	// Someone pressed Yes on this fix during this outage: let that play out.
+	// A fix from before the service went down again doesn't count.
+	if n, _ := a.DB.DoneSince(ctx, s.ID, res.Fix, down); n > 0 {
+		return
+	}
+	msg, err := a.run(ctx, s, res.Fix)
+	state := "done"
+	if err != nil {
+		state, msg = "failed", err.Error()
+	}
+	a.post(ctx, s.ID, fmt.Sprintf("T.I.T.A.N looked: %s It tried to %s by itself: %s", res.Why, lowerFirst(proposalLabel(res.Fix, s.Name)), msg))
+	a.event(ctx, "action", map[string]any{"who": "titan", "role": "titan", "service": s.ID, "action": res.Fix, "state": state, "result": msg, "via": "heal"})
+	a.hook(ctx, "self_fix", s, r.Detail, res.Why+" Tried to "+lowerFirst(proposalLabel(res.Fix, s.Name))+": "+msg)
+
+	// Did it work? A service that crashes again the moment it starts never
+	// changes state on the board, so nothing else would notice: T.I.T.A.N
+	// started it once and then said nothing (seen in the hive lab).
+	fixed := time.Now()
+	time.Sleep(2 * a.wait())
+	if a.upSince(s.ID, fixed) || a.quiet(ctx, s.ID) {
+		return // it came back (a new outage gets its own look)
+	}
+	if r2 := a.Runner.CheckOne(ctx, s); !r2.OK {
+		why := "Still down: " + lowerFirst(proposalLabel(res.Fix, s.Name)) + " didn't bring it back."
+		a.post(ctx, s.ID, why+" Left for "+a.OwnerName+".")
+		a.note(ctx, "needs_owner", "titan", s.Name+": "+why)
+		a.hook(ctx, "needs_owner", s, r2.Detail, why)
+	}
+}
+
+// upSince says whether the board saw a service up after t.
+func (a *App) upSince(id string, t time.Time) bool {
+	a.healMu.Lock()
+	defer a.healMu.Unlock()
+	return a.upAt[id].After(t)
+}
+
+// quiet says whether the owner has asked T.I.T.A.N to leave id (or
+// everything) alone for now.
+func (a *App) quiet(ctx context.Context, id string) bool {
+	q, err := a.DB.Quiets(ctx)
+	if err != nil {
+		return false
+	}
+	_, one := q[id]
+	_, all := q["*"]
+	return one || all
+}
+
+// hook tells another system (Hermes) what happened: needs_owner,
+// self_fix or back_up. Names of people never go in it.
+func (a *App) hook(ctx context.Context, kind string, s config.Service, detail, why string) {
+	h := a.Cfg.Notify.Hook
+	if h == nil || h.URL == "" {
+		return
+	}
+	now := time.Now().Unix()
+	body, _ := json.Marshal(map[string]any{"source": "titan", "event_type": kind, "kind": kind, "service": s.ID, "name": s.Name, "detail": detail, "why": why, "at": now})
+	a.wg.Add(1)
+	go func() {
+		defer a.wg.Done()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		req, _ := http.NewRequestWithContext(ctx, "POST", h.URL, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if t := os.Getenv(h.TokenEnv); h.TokenEnv != "" && t != "" {
+			req.Header.Set("Authorization", "Bearer "+t)
+		}
+		if sec := os.Getenv(h.SecretEnv); h.SecretEnv != "" && sec != "" {
+			// Hermes' generic V2 signature: HMAC-SHA256 of "<timestamp>.<body>".
+			ts := strconv.FormatInt(now, 10)
+			m := hmac.New(sha256.New, []byte(sec))
+			m.Write([]byte(ts + "."))
+			m.Write(body)
+			req.Header.Set("X-Webhook-Timestamp", ts)
+			req.Header.Set("X-Webhook-Signature-V2", hex.EncodeToString(m.Sum(nil)))
+		}
+		if resp, err := a.HTTP.Do(req); err != nil {
+			slog.Warn("hook", "err", err)
+		} else {
+			resp.Body.Close()
+		}
+	}()
+}
+
+// lowerFirst turns "Restart FAITH" into "restart FAITH" for mid-sentence use.
+func lowerFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToLower(s[:1]) + s[1:]
+}
+
+// healAction starts what's off and restarts what's on but broken.
+func healAction(s config.Service, detail string) string {
+	has := func(x string) bool { return contains(s.Actions, x) }
+	off := regexp.MustCompile(`(?i)\b(off|exited|stopped|not running|isn't running|created)\b`).MatchString(detail)
+	if has(config.ActStart) && (off || !has(config.ActRestart)) {
+		return config.ActStart
+	}
+	return config.ActRestart
 }
 
 // Wait lets background work finish (tests, shutdown).
@@ -465,6 +779,12 @@ func (a *App) OnChange(s config.Service, r db.Result) {
 	}
 	a.event(ctx, "state", map[string]any{"service": s.ID, "name": s.Name, "ok": r.OK, "detail": r.Detail, "cause": cause})
 	if r.OK {
+		a.healMu.Lock()
+		if a.upAt == nil {
+			a.upAt = map[string]time.Time{}
+		}
+		a.upAt[s.ID] = time.Now()
+		a.healMu.Unlock()
 		a.post(ctx, s.ID, "Back up: "+r.Detail)
 		a.DB.ClearWorking(ctx, s.ID)
 	} else if cause != "" {
@@ -472,9 +792,39 @@ func (a *App) OnChange(s config.Service, r db.Result) {
 	} else {
 		a.post(ctx, s.ID, "Went down: "+r.Detail)
 	}
+	if a.quiet(ctx, s.ID) {
+		return // the owner is working on it: no alerts, no fixes
+	}
+	if r.OK {
+		a.hook(ctx, "back_up", s, r.Detail, "")
+	}
 	// Only the root problem goes to the inbox, not every service behind it.
 	if !r.OK && cause == "" {
 		a.note(ctx, "down", "titan", s.Name+" is down: "+r.Detail)
+		a.wg.Add(1)
+		down := time.Now()
+		go func() { defer a.wg.Done(); a.respond(s, down) }()
+	}
+}
+
+// OnWarn is the runner's hook for a service that stays up but starts or
+// stops needing a look (a deep check's WARN: a camera offline, a failing
+// scheduled job, too many streams converting). It tells the owner but
+// never triages or fixes: nothing is down.
+func (a *App) OnWarn(s config.Service, r db.Result) {
+	ctx := context.Background()
+	a.event(ctx, "state", map[string]any{"service": s.ID, "name": s.Name, "ok": true, "warn": r.Warn, "detail": r.Detail})
+	if r.Warn {
+		a.post(ctx, s.ID, "Needs a look: "+r.Detail)
+	} else {
+		a.post(ctx, s.ID, "Fine again: "+r.Detail)
+	}
+	if a.quiet(ctx, s.ID) {
+		return
+	}
+	if r.Warn {
+		a.note(ctx, "warn", "titan", s.Name+" needs a look: "+r.Detail)
+		a.hook(ctx, "needs_look", s, r.Detail, "")
 	}
 }
 
@@ -487,6 +837,9 @@ func (a *App) event(ctx context.Context, kind string, data any) {
 // Chat runs one message through the guard and helper, and logs it.
 func (a *App) Chat(ctx context.Context, u agent.User, text string) agent.Turn {
 	t := a.Agent.Ask(ctx, u, text)
+	if t.Verdict.Verdict == agent.Allow {
+		t.Reply += a.joinHint(u, text, t.Reply)
+	}
 	who := a.who(u.Name)
 	a.event(ctx, "guard", map[string]any{"who": who, "role": u.Role, "text": text, "verdict": t.Verdict.Verdict, "reason": t.Verdict.Reason, "model": t.Verdict.Model})
 	switch t.Verdict.Verdict {
@@ -498,6 +851,22 @@ func (a *App) Chat(ctx context.Context, u agent.User, text string) agent.Turn {
 		a.event(ctx, "conversation", map[string]any{"who": who, "role": u.Role, "room": u.Room, "text": text, "reply": t.Reply, "model": t.Model, "calls": t.Calls, "proposals": t.Proposals})
 	}
 	return t
+}
+
+var aboutJoining = regexp.MustCompile(`(?i)\bjoin|let (us|me) in|get in|connect|password|server (address|ip)|\bip\b`)
+
+// joinHint adds the owner's own "how to join" words when someone can't get
+// into a game, so it doesn't depend on the model remembering to.
+func (a *App) joinHint(u agent.User, text, reply string) string {
+	if !aboutJoining.MatchString(text) {
+		return ""
+	}
+	for _, id := range a.Named(u, text) {
+		if s, ok := a.find(id); ok && s.Join != "" && !strings.Contains(reply, s.Join) {
+			return "\n🎮 " + s.Name + ": " + s.Join
+		}
+	}
+	return ""
 }
 
 // Explain re-says the person's last answer in full sentences.
@@ -537,6 +906,102 @@ func (a *App) AddUpdate(ctx context.Context, u agent.User, id, text string, work
 	}
 	a.event(ctx, "update", map[string]any{"who": a.who(u.Name), "role": u.Role, "service": s.ID, "text": text})
 	return a.DB.AddUpdate(ctx, db.Update{Service: s.ID, Author: u.Name, Text: text})
+}
+
+// Skills lists the playbooks u's helper may read. In the room that's
+// friend skills only, because everyone reads the answer.
+func (a *App) Skills(u agent.User) map[string]string {
+	out := map[string]string{}
+	for _, s := range a.playbooks().For(u.Role) {
+		out[s.Name] = s.Description
+	}
+	return out
+}
+
+func (a *App) Skill(u agent.User, name string) (string, error) {
+	s, ok := a.playbooks()[strings.TrimSpace(name)]
+	if !ok || !config.AtLeast(u.Role, s.Audience) {
+		return "", fmt.Errorf("there's no playbook called %q for this person", name)
+	}
+	return s.Body, nil
+}
+
+// SkillsAbout matches the services a message names (by id, name or
+// container) to the playbooks about them that u may read.
+func (a *App) SkillsAbout(u agent.User, text string) []string {
+	named := map[string]bool{}
+	for _, s := range a.Cfg.Services {
+		if names(s, text) {
+			named[s.ID] = true
+		}
+	}
+	var out []string
+	for _, k := range a.playbooks().For(u.Role) {
+		for _, id := range k.Services {
+			if named[id] && !contains(out, k.Name) {
+				out = append(out, k.Name)
+			}
+		}
+	}
+	sort.Strings(out)
+	if len(out) > 2 {
+		out = out[:2]
+	}
+	return out
+}
+
+// Named lists the services u can see (found containers too) that text names.
+func (a *App) Named(u agent.User, text string) []string {
+	var out []string
+	for _, s := range a.Runner.Services() {
+		if a.sees(s, u) && names(s, text) {
+			out = append(out, s.ID)
+		}
+	}
+	return out
+}
+
+// names says whether text mentions s by id, name, container or AMP instance.
+// A word of four letters or more that starts one of them counts too, so a
+// nickname finds its service ("comfy" is comfyui, "jelly" is Jellyfin).
+func names(s config.Service, text string) bool {
+	text = strings.ToLower(text)
+	all := []string{s.ID, s.Name, s.Container, s.AMP}
+	for _, w := range all {
+		if w = strings.ToLower(w); len(w) >= 3 && strings.Contains(text, w) {
+			return true
+		}
+	}
+	for _, said := range strings.FieldsFunc(text, notLetter) {
+		if len(said) < 4 || commonWord[said] {
+			continue
+		}
+		for _, w := range all {
+			for _, part := range strings.FieldsFunc(strings.ToLower(w), notLetter) {
+				if len(part) > len(said) && strings.HasPrefix(part, said) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func notLetter(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }
+
+// commonWord are words people say about any service; they never name one.
+var commonWord = map[string]bool{"down": true, "work": true, "working": true, "load": true, "loading": true, "fix": true,
+	"help": true, "please": true, "again": true, "home": true, "file": true, "files": true, "photo": true, "with": true,
+	"that": true, "this": true, "from": true, "have": true, "what": true, "when": true, "will": true, "server": true, "service": true}
+
+var builtinSkills = sync.OnceValue(func() skills.Set { s, _ := skills.Load(""); return s })
+
+// playbooks is the loaded set, or the built-in one when none was loaded.
+func (a *App) playbooks() skills.Set {
+	if a.Playbooks == nil {
+		return builtinSkills()
+	}
+	return a.Playbooks
 }
 
 // FaithLink is FAITH's address for family and up.

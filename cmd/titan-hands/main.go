@@ -10,16 +10,25 @@
 //	TITAN_HANDS_AMP_USER, TITAN_HANDS_AMP_PASSWORD   an AMP user that may start and restart those instances
 //	TITAN_HANDS_AMP_INSTANCES  "Enshrouded01" (instance or friendly names)
 //	TITAN_HANDS_DISCOVER    0 stops titan listing containers (names, state, ports, titan.* and Unraid web UI labels)
+//	TITAN_HANDS_HOST        0 turns off the read-only server view (CPU, memory, disks, GPUs)
+//	TITAN_HANDS_DISKS       "array=/host/mnt/user cache=/host/mnt/cache" (mount them read only)
+//	TITAN_HANDS_PROC, TITAN_HANDS_SYS  where the host's /proc and /sys are (default /proc, /sys)
 //	DOCKER_SOCK             default /var/run/docker.sock
 //	TITAN_HANDS_ADDR        default :8111
+//	TITAN_HANDS_HOME        on another PC: titan's address, e.g. http://192.168.20.5:8130.
+//	                        This hands then dials home for work and opens no port;
+//	                        TITAN_HANDS_TOKEN is its own token, the one titan's hands.remotes names.
 package main
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/wizard815/titan/internal/hands"
@@ -54,10 +63,22 @@ func main() {
 			fail("TITAN_HANDS_AMP_URL is set, so TITAN_HANDS_AMP_USER and TITAN_HANDS_AMP_PASSWORD are needed too")
 		}
 	}
-	s := &hands.Server{Token: tok, Rules: hands.Rules{Containers: cs, Syncs: ss, PerHour: per, AMP: amp, NoDiscover: os.Getenv("TITAN_HANDS_DISCOVER") == "0"}, Docker: hands.DockerClient(sock), HTTP: &http.Client{Timeout: 60 * time.Second}}
+	disks, err := hands.ParseDisks(os.Getenv("TITAN_HANDS_DISKS"))
+	if err != nil {
+		fail("TITAN_HANDS_DISKS: " + err.Error())
+	}
+	host := hands.HostRules{Proc: os.Getenv("TITAN_HANDS_PROC"), Sys: os.Getenv("TITAN_HANDS_SYS"), Disks: disks, Off: os.Getenv("TITAN_HANDS_HOST") == "0"}
+	s := &hands.Server{Token: tok, Rules: hands.Rules{Containers: cs, Syncs: ss, PerHour: per, AMP: amp, NoDiscover: os.Getenv("TITAN_HANDS_DISCOVER") == "0", Host: host}, Docker: hands.DockerClient(sock), HTTP: &http.Client{Timeout: 60 * time.Second}}
 	names := make([]string, 0, len(cs))
 	for n := range cs {
 		names = append(names, n)
+	}
+	if home := os.Getenv("TITAN_HANDS_HOME"); home != "" {
+		slog.Info("titan-hands is up on a remote PC, dialing home", "home", home, "containers", names, "syncs", len(ss))
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		hands.Dial(ctx, home, tok, version, s)
+		return
 	}
 	slog.Info("titan-hands is up", "addr", addr, "containers", names, "syncs", len(ss), "amp", amp != nil)
 	srv := &http.Server{Addr: addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
@@ -65,6 +86,8 @@ func main() {
 		fail(err.Error())
 	}
 }
+
+var version = "dev"
 
 func fail(msg string) {
 	fmt.Fprintln(os.Stderr, "titan-hands:", msg)

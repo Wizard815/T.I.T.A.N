@@ -26,8 +26,8 @@ A down row has an **Ask T.I.T.A.N** button. It sends "Minecraft is down. Can you
 - **Swearing and slurs are masked** before a line is saved: "the f****** server". The list catches l33t spellings (sh1t), stretched letters (fuuuck) and spaced letters (f.u.c.k). Words that hide inside innocent ones (class, cocktail, Scunthorpe) are left alone. Add your own words with `room: {words: [...]}`.
 - **No list catches everything.** The owner sees a **remove** button on every line, and the line shows "(removed by Wizard)".
 - **Flooding is slowed:** 8 lines per 30 seconds per person.
-- **`/agent <message>`** (or `/titan`) asks T.I.T.A.N in the room, and the answer is posted there as `@alex …`. Everyone reads it, so it only knows what friends can see, whatever your role. It leaves out personal services, even yours, and keeps its own history, apart from your private chat. A fix it offers shows its Yes only to you, and only your Yes runs it. For family things, ask in your own chat.
-- Room talk is **not** sent to Overseer. `/agent` asks are logged like any chat, under a pseudonym with `"room": true`.
+- **`/titan <message>`** (the old `/agent` still works) asks T.I.T.A.N in the room, and the answer is posted there as `@alex …`. Everyone reads it, so it only knows what friends can see, whatever your role. It leaves out personal services, even yours, and keeps its own history, apart from your private chat. A fix it offers shows its Yes only to you, and only your Yes runs it. For family things, ask in your own chat.
+- Room talk is **not** sent to Overseer. `/titan` asks are logged like any chat, under a pseudonym with `"room": true`.
 - Lines are kept for `keep_days`. Turn the room off with `room: {off: true}`.
 
 ```yaml
@@ -47,3 +47,12 @@ Each row has **Updates (n)**, where n is the number of posts in the last 24 h. I
 Anyone who can see the service can post there. T.I.T.A.N posts too: when a service goes down or comes back, when it's down because of another service, and when someone runs a fix through it.
 
 ![The updates popup](images/updates.png)
+
+A small dot over the uptime bar marks a check where something was posted. Hover it, tap it or tab to it to read what was posted then. (Phones hide the bar; use Updates there.)
+
+## People (owner page)
+
+- **Add** someone with no password and they get `changeme`. At their first sign-in they must pick their own before anything else works.
+- **Reset → Password** sets `changeme` again and signs them out everywhere. **Reset → Name + password** also makes them pick a new name. A reset works for one day; after that, `changeme` stops working and you reset again. Until they sign in, anyone who knows their name and that a reset happened could, so tell them soon.
+- **Rename** moves the account and its posts, room lines and fixes to the new name. They sign in again with it. Personal services (`person:` in titan.yaml) name the account, so change those by hand.
+- **Runs** hands someone services to run, such as your brother on Enshrouded. They see those services and get every fix listed on them, the quiet button, Confirmed up and Recent problems, as you would. Nothing else changes: no other services, no owner page, and none of it in the room. Personal services and found containers can't be handed out. The fixes are still only the named actions in titan.yaml and titan-hands' allowlist; file fixes come with the backed-up tools work.

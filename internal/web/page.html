@@ -38,19 +38,45 @@
   pre.logs { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px; max-height:360px; overflow:auto; font-size:.78rem; white-space:pre-wrap; overflow-wrap:anywhere; }
   .wrap { max-width:1100px; margin:0 auto; padding:0 16px; }
 
+  .tip { position:absolute; z-index:30; background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:6px 10px; font-size:.78rem; line-height:1.4; box-shadow:0 6px 20px rgba(0,0,0,.25); pointer-events:auto; }
+  .tip b { display:block; color:var(--head); font-size:.72rem; margin-bottom:2px; } .tip div + div { margin-top:4px; }
+  .mc { display:flex; align-items:center; gap:10px; flex-wrap:wrap; } .mc button[role=switch] { min-height:44px; min-width:88px; font-weight:600; } .mc button[aria-checked=false] { color:var(--bad); border-color:var(--bad); }
+  .tablewrap { overflow-x:auto; } .runs summary { cursor:pointer; color:var(--head); } .chks { display:flex; flex-wrap:wrap; gap:4px 12px; margin:6px 0; max-width:420px; } .chk { font-size:.8rem; white-space:nowrap; }
+  .pill.runs { margin-left:6px; font-size:.68rem; color:var(--accent); border-color:var(--accent); }
   /* 1. header with the info */
   header.top { position:sticky; top:0; z-index:5; background:var(--panel); border-bottom:1px solid var(--line); }
   header.top .wrap { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding-top:8px; padding-bottom:8px; }
-  .brand { display:flex; align-items:center; gap:8px; } .brand b { color:var(--head); letter-spacing:.1em; } .logo { width:26px; height:26px; }
+  .brand { display:flex; align-items:center; gap:8px; } .brand b { color:var(--head); letter-spacing:.1em; } .bt { display:flex; flex-direction:column; line-height:1.15; } .acro { color:var(--muted); font-size:.68rem; letter-spacing:.02em; } .logo { width:26px; height:26px; }
   .stats { display:flex; gap:6px; flex-wrap:wrap; }
   .pill { border:1px solid var(--line); border-radius:99px; padding:1px 10px; font-size:.8rem; white-space:nowrap; }
-  .pill.up { color:var(--good); border-color:var(--good); } .pill.down { color:var(--bad); border-color:var(--bad); } .pill.knock { color:var(--warn); border-color:var(--warn); }
+  .pill.up { color:var(--good); border-color:var(--good); } .pill.down { color:var(--bad); border-color:var(--bad); } .pill.knock { color:var(--warn); border-color:var(--warn); } .pill.warn { color:var(--warn); border-color:var(--warn); }
   nav { margin-left:auto; display:flex; gap:6px; align-items:center; flex-wrap:wrap; } nav .who { color:var(--muted); font-size:.8rem; }
   nav button { min-height:36px; padding:4px 10px; font-size:.82rem; } nav button[aria-current] { border-color:var(--accent); color:var(--head); }
 
   /* 2. chat, the top third */
   .chat { height:33vh; min-height:240px; display:flex; flex-direction:column; border-bottom:1px solid var(--line); background:var(--card); }
   .chat .wrap { flex:1; display:flex; flex-direction:column; min-height:0; width:100%; padding-top:8px; padding-bottom:8px; gap:8px; }
+  .top2 { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; margin:0 0 12px; align-items:start; }
+  .top2:has(.srv.hidden) { grid-template-columns:minmax(0,1fr); }
+  .actp { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:4px 8px 6px; margin:0; font-size:.76rem; }
+  .acth { margin:2px 0 4px; font-size:.68rem; color:var(--muted); text-transform:uppercase; letter-spacing:.1em; font-weight:400; }
+  .tl .fwd { float:right; display:inline-flex; gap:4px; } .tl .fwd button { min-height:22px; padding:0 6px; font-size:.68rem; }
+  .feed { list-style:none; margin:0; padding:0; max-height:170px; overflow-y:auto; }
+  .feed li { padding:2px 0; border-top:1px solid var(--line); display:grid; grid-template-columns:48px minmax(0,1fr); gap:6px; cursor:pointer; }
+  .feed li:first-child { border-top:none; }
+  .feed .t { color:var(--muted); } .feed .need { color:var(--warn); } .feed .bot { color:var(--accent); } .feed b { color:var(--head); font-weight:600; }
+  .feed .mrow { display:flex; justify-content:space-between; gap:8px; padding:2px 0; border-top:1px solid var(--line); } .feed .mrow span:last-child { color:var(--muted); text-align:right; }
+  .srv { margin:0; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:2px 8px; font-size:.72rem; font-variant-numeric:tabular-nums; }
+  .srv summary { cursor:pointer; color:var(--muted); min-height:22px; display:flex; align-items:center; gap:10px; white-space:nowrap; overflow:hidden; }
+  .srv summary b { color:var(--ink); font-weight:600; }
+  .srv[open] #srvBody { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:0 16px; padding:2px 0 6px; }
+  .srv h3 { margin:0 0 4px; font-size:.68rem; color:var(--muted); text-transform:uppercase; letter-spacing:.1em; display:flex; justify-content:space-between; font-weight:400; }
+  .srv .m { display:grid; grid-template-columns:44px 1fr 58px; gap:6px; align-items:center; margin:2px 0; }
+  .srv .m span:first-child { color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .srv .m span:last-child { text-align:right; }
+  .srv .bar { height:8px; background:var(--track); border-radius:2px; overflow:hidden; } .srv .bar i { display:block; height:100%; background:var(--good); }
+  .srv .bar i.w { background:var(--warn); } .srv .bar i.h { background:var(--bad); }
+  .srv .sub { color:var(--muted); font-size:.66rem; margin:-1px 0 3px 50px; }
   .log { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:6px; min-height:0; }
   .b { max-width:80%; padding:6px 10px; border-radius:10px; border:1px solid var(--line); white-space:pre-wrap; overflow-wrap:anywhere; }
   .b.me { align-self:flex-end; background:var(--panel); }
@@ -71,13 +97,16 @@
   .tabs { display:none; gap:6px; } .tabs button { min-height:36px; padding:2px 12px; font-size:.8rem; } .tabs button[aria-selected="true"] { border-color:var(--accent); color:var(--head); }
   .irc { flex:1; overflow-y:auto; min-height:0; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px 8px; font-size:.82rem; line-height:1.45; }
   .irc p { margin:0; overflow-wrap:anywhere; white-space:pre-wrap; }
-  .irc .ts { color:var(--muted); } .irc .nick { color:var(--head); font-weight:600; } .irc .nick.mine { color:var(--warn); }
+  .irc p { display:grid; grid-template-columns:auto auto 1fr auto; column-gap:8px; align-items:baseline; } .irc .ts { color:var(--muted); font-size:.72rem; font-variant-numeric:tabular-nums; } .irc .nick { color:var(--head); font-weight:600; } .irc .nick.mine { color:var(--warn); }
   .irc .bot .nick, .irc .bot .tx { color:var(--accent); } .irc .gone { color:var(--muted); font-style:italic; }
+  .irc .rm { opacity:0; } .irc p:hover .rm, .irc .rm:focus { opacity:1; } @media (hover:none) { .irc .rm { opacity:.7; } }
   .irc .rm { min-height:0; padding:0 6px; margin-left:6px; font-size:.7rem; background:transparent; color:var(--muted); border-color:var(--line); }
   .irc .confirm { margin:2px 0 4px; }
   @media (max-width:760px) {
     .panes { grid-template-columns:minmax(0,1fr); gap:0; } .tabs { display:flex; }
     .pane.off { display:none; } .pane h2 { display:none; }
+    .srv[open] #srvBody { grid-template-columns:1fr; }
+    .top2 { grid-template-columns:minmax(0,1fr); }
     .chat .wrap { gap:6px; padding-top:6px; padding-bottom:6px; }
     .ask input { min-height:44px; } .ask button { min-width:64px; }
   }
@@ -85,38 +114,57 @@
   /* 3. the uptime list, by type */
   main { padding-top:12px; padding-bottom:48px; }
   .group { margin:0 0 14px; }
-  .group h3 { margin:0 0 4px; font-size:.75rem; color:var(--muted); text-transform:uppercase; letter-spacing:.1em; display:flex; gap:8px; }
+  .group > summary, .more-up > summary { cursor:pointer; margin:0 0 4px; font-size:.75rem; color:var(--muted); text-transform:uppercase; letter-spacing:.1em; display:flex; gap:8px; min-height:28px; align-items:center; }
+  .group > summary span { text-transform:none; letter-spacing:0; }
+  .more-up { margin:6px 0 0 12px; } .more-up > summary { text-transform:none; letter-spacing:0; }
   .rows { border:1px solid var(--line); border-radius:8px; background:var(--card); }
-  .row { display:grid; grid-template-columns:84px minmax(0,1fr) 150px 60px auto; gap:10px; align-items:center; padding:6px 10px; border-top:1px solid var(--line); }
+  .row { display:grid; grid-template-columns:72px minmax(0,1.3fr) minmax(140px,1fr) 42px auto; gap:8px; align-items:center; padding:6px 10px; border-top:1px solid var(--line); }
   .row:first-child { border-top:none; }
   .st { font-size:.78rem; display:flex; align-items:center; gap:6px; }
   .st i { width:9px; height:9px; border-radius:50%; background:var(--muted); flex:none; }
-  .st.up i { background:var(--good); } .st.down i { background:var(--bad); } .st.knock i { background:var(--warn); }
-  .st.up { color:var(--good); } .st.down { color:var(--bad); } .st.knock { color:var(--warn); }
+  .st.up i { background:var(--good); } .st.down i { background:var(--bad); } .st.knock i, .st.warn i { background:var(--warn); }
+  .st.up { color:var(--good); } .st.down { color:var(--bad); } .st.knock, .st.warn { color:var(--warn); }
   .what b { color:var(--head); font-weight:600; } .what .d { color:var(--ink); font-size:.84rem; }
-  .what .x { color:var(--muted); font-size:.78rem; } .what .c { color:var(--warn); font-size:.8rem; } .what .w { color:var(--accent); font-size:.78rem; }
-  .beats { display:flex; gap:1px; height:14px; } .beats i { flex:1; background:var(--good); border-radius:1px; } .beats i.d { background:var(--bad); } .beats i.e { background:var(--track); }
-  .pct { font-size:.8rem; text-align:right; font-variant-numeric:tabular-nums; color:var(--muted); } .pct b { color:var(--ink); }
+  .what .x { color:var(--muted); font-size:.78rem; } .what .c { color:var(--warn); font-size:.8rem; } .what .w { color:var(--accent); font-size:.78rem; } .what .q { color:var(--muted); font-size:.78rem; }
+  .beats { display:flex; gap:1px; height:14px; } .beats i { flex:1; background:var(--good); border-radius:1px; } .beats i.d { background:var(--bad); } .beats i.w { background:var(--warn); } .beats i.e { background:var(--track); }
+  .beats i.m { position:relative; cursor:pointer; } .beats i.m::before { content:''; position:absolute; top:-5px; left:50%; width:5px; height:5px; margin-left:-2.5px; border-radius:50%; background:var(--accent); }
+  .pct { font-size:.8rem; text-align:left; font-variant-numeric:tabular-nums; color:var(--muted); } .pct b { color:var(--ink); }
   .acts { display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; } .acts button { min-height:32px; padding:2px 8px; font-size:.78rem; }
   .acts a.open { display:inline-flex; align-items:center; min-height:32px; padding:2px 10px; font-size:.78rem; border:1px solid var(--line); border-radius:8px; text-decoration:none; color:var(--head); white-space:nowrap; }
   .acts button.askb { background:var(--warn); border-color:var(--warn); color:#1d1300; }
   .rowmsg { grid-column:1 / -1; } .rowmsg:empty { display:none; }
   .what .mst { display:none; font-size:.75rem; margin-right:6px; }
-  .what .mst.up { color:var(--good); } .what .mst.down { color:var(--bad); } .what .mst.knock { color:var(--warn); } .what .mst.pending { color:var(--muted); }
+  .what .mst.up { color:var(--good); } .what .mst.down { color:var(--bad); } .what .mst.knock, .what .mst.warn { color:var(--warn); } .what .mst.pending { color:var(--muted); }
   .sh { display:none; }
   #menu { display:none; }
   @media (max-width:760px) {
     /* phone: one-line header, menu behind a button, rows as compact cards */
+    html, body { font-size:11.5px; }
+    .brand b { letter-spacing:.08em; } .pill { font-size:.75rem; padding:0 8px; }
+    /* 16px stops iPhones zooming the page in when a box is tapped */
+    input, textarea, select { font-size:16px; min-height:36px; padding:4px 8px; }
+    input::placeholder, textarea::placeholder { font-size:12px; }
+    button { min-height:36px; padding:4px 10px; }
+    /* chat: small enough to see a few turns at once */
+    .b { padding:3px 7px; font-size:.92rem; line-height:1.35; max-width:88%; }
+    .b.emoji { font-size:1.3rem; } .b.look { font-size:1rem; }
+    .b .more { gap:4px; margin-top:2px; }
+    .b .more button { min-height:24px; padding:0 7px; font-size:.7rem; border-radius:6px; }
+    .confirm { padding:3px 6px; margin-top:3px; gap:4px; flex-wrap:nowrap; }
+    .confirm button { min-height:28px; padding:0 10px; }
+    .tabs button { padding:0 10px; }
+    .tabs button { min-height:28px; }
+    .wrap { padding:0 10px; }
     header.top .wrap { gap:8px; padding-top:6px; padding-bottom:6px; }
     .brand b { font-size:.95rem; } .logo { width:22px; height:22px; }
     .stats { order:3; width:100%; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
     .stats::-webkit-scrollbar { display:none; }
-    #menu { display:inline-flex; margin-left:auto; min-height:40px; padding:4px 12px; }
+    #menu { display:inline-flex; margin-left:auto; min-height:34px; padding:2px 10px; }
     nav { display:none; width:100%; order:4; margin:0; justify-content:flex-start; }
     nav.open { display:flex; }
-    .chat { height:46vh; min-height:300px; }
+    .chat { height:52vh; min-height:300px; }
     main { padding-top:8px; }
-    .row { grid-template-columns:minmax(0,1fr) auto; gap:4px 8px; padding:8px 10px; }
+    .row { grid-template-columns:minmax(0,1fr) auto; gap:3px 8px; padding:6px 8px; }
     .row .st { display:none; }
     .row .what { grid-column:1; } .row .pct { grid-column:2; grid-row:1; display:block; }
     .row .pct br, .row .pct .lbl { display:none; }
@@ -124,10 +172,10 @@
     .what .mst { display:inline; }
     .acts { grid-column:1 / -1; justify-content:flex-start; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; padding-bottom:2px; }
     .acts::-webkit-scrollbar { display:none; }
-    .acts button, .acts a.open { min-height:40px; white-space:nowrap; flex:none; padding:2px 12px; }
+    .acts button, .acts a.open { min-height:34px; white-space:nowrap; flex:none; padding:2px 10px; }
     .lg { display:none; } .sh { display:inline; }
     #menu { align-items:center; gap:6px; }
-    .confirm > span:first-child { flex-basis:100%; }
+    .confirm > span:first-child { flex:1; min-width:0; }
   }
 
   dialog { max-width:620px; width:calc(100% - 32px); background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:10px; padding:16px; }
@@ -141,7 +189,7 @@
 </head>
 <body>
 <header class="top"><div class="wrap">
-  <div class="brand"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3l11 5v7c0 7-5 12-11 14C10 27 5 22 5 15V8z" fill="none" stroke="var(--accent)" stroke-width="2"/><path d="M10 16l4 4 8-9" fill="none" stroke="var(--head)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><b>T.I.T.A.N</b></div>
+  <div class="brand"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3l11 5v7c0 7-5 12-11 14C10 27 5 22 5 15V8z" fill="none" stroke="var(--accent)" stroke-width="2"/><path d="M10 16l4 4 8-9" fill="none" stroke="var(--head)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="bt"><b>T.I.T.A.N</b><small class="acro" id="acro">Timely Intelligence for Tasks, Answers, and Navigation</small></span></div>
   <div class="stats" id="stats" role="status" aria-live="polite"></div>
   <button class="quiet hidden" id="menu" aria-expanded="false" aria-controls="nav">☰ <span id="menuWho"></span></button>
   <nav id="nav" class="hidden" aria-label="Main">
@@ -149,6 +197,8 @@
     <a id="faith" class="hidden" href="#" target="_blank" rel="noopener">Ask FAITH</a>
     <button class="quiet" data-view="board" aria-current="page">Board</button>
     <button class="quiet hidden" data-view="owner" id="ownerTab">Owner</button>
+    <button class="quiet hidden" data-view="auto" id="autoTab" title="Wizard's machines, from A.U.T.O">A.U.T.O</button>
+    <button class="quiet hidden" id="quietAll" title="Stop alerts and automatic fixes while you work on things">🤫 Quiet all</button>
     <button class="quiet" data-view="account">Account</button>
     <button class="quiet" id="signout">Sign out</button>
   </nav>
@@ -185,21 +235,35 @@
           </form>
         </div>
         <div class="pane off" id="paneRoom">
-          <h2><span>#room</span><span>everyone signed in · /agent asks T.I.T.A.N</span></h2>
+          <h2><span>#room</span><span>everyone signed in · /titan asks T.I.T.A.N</span></h2>
           <div class="irc" id="irc" role="log" aria-live="polite" aria-label="Room chat"></div>
           <form class="ask" id="roomForm">
-            <input id="roomText" maxlength="500" autocomplete="off" aria-label="Message to the room" placeholder="Say hi · /agent asks T.I.T.A.N">
+            <input id="roomText" maxlength="500" autocomplete="off" aria-label="Message to the room" placeholder="Say hi · /titan asks T.I.T.A.N">
             <button type="submit" id="roomSend">Send</button>
           </form>
         </div>
       </div>
     </div>
   </section>
-  <main class="wrap"><div id="groups"></div></main>
+  <main class="wrap">
+    <div class="top2">
+      <details class="srv hidden" id="srv" open><summary id="srvSum" aria-label="The server right now">Server</summary><div id="srvBody"></div></details>
+      <section class="actp" id="actp" aria-label="Activity and media">
+        <h3 class="acth">Activity</h3>
+        <ul class="feed" id="feed" role="log" aria-live="polite"></ul>
+      </section>
+    </div>
+    <div id="groups"></div>
+  </main>
 </div>
 
 <div class="wrap">
   <div id="ownerView" class="hidden">
+    <section aria-labelledby="mcTitle">
+      <h2 id="mcTitle">Model calls</h2>
+      <p class="hint">Off stops every model call T.I.T.A.N makes (the safety check, the helper, triage and the ranker) without stopping the container. The board, checks and Yes buttons keep working, and self-heal falls back to its plain rule. It stays off after a restart until you turn it back on.</p>
+      <div class="mc"><button class="quiet" role="switch" id="mcSwitch" aria-checked="true" aria-labelledby="mcTitle">On</button><span id="mcMsg" role="status" aria-live="polite"></span></div>
+    </section>
     <section>
       <h2>Inbox</h2>
       <p class="hint">Refused asks, things passed to you, fixes that failed, and services that went down.</p>
@@ -207,21 +271,55 @@
     </section>
     <section>
       <h2>People</h2>
-      <p class="hint">Friends see friend services and can fix their game servers. Family see family services too. Owners see everything.</p>
+      <p class="hint">Friends see friend services and can fix their game servers. Family see family services too. Owners see everything. <b>Runs</b> hands someone one service: they see it and get every fix on it, as you would, but nothing else. A reset sets the password to <code>changeme</code> for a day; at the next sign-in they must pick their own (and a new name, for a name reset).</p>
       <form id="addUser" class="form-row">
         <div><label for="nuName">Name</label><input id="nuName" required></div>
         <div><label for="nuRole">Role</label><select id="nuRole"><option value="friend">friend</option><option value="family">family</option><option value="owner">owner</option></select></div>
-        <div><label for="nuPass">Password (8+)</label><input id="nuPass" type="text" minlength="8" required autocomplete="off"></div>
+        <div><label for="nuPass">Password (blank = changeme)</label><input id="nuPass" type="text" autocomplete="off" placeholder="changeme"></div>
         <button type="submit">Add</button>
       </form>
       <p class="msg" id="userMsg" role="status" aria-live="polite"></p>
-      <table><thead><tr><th>Name</th><th>Role</th><th>New password</th><th></th></tr></thead><tbody id="people"></tbody></table>
+      <div class="tablewrap"><table><thead><tr><th>Name</th><th>Role</th><th>Runs</th><th>Reset</th><th>Rename</th><th></th></tr></thead><tbody id="people"></tbody></table></div>
     </section>
     <section id="logsBox" class="hidden">
       <h2 id="logsTitle">Recent problems</h2>
       <pre class="logs" id="logs"></pre>
     </section>
   </div>
+
+  <div id="autoView" class="hidden">
+    <section aria-labelledby="autoTitle">
+      <h2 id="autoTitle">A.U.T.O</h2>
+      <p class="hint">Wizard's machines, from the A.U.T.O hub. Looks change nothing. A fix is offered to A.U.T.O and runs only after a Yes: <span id="autoYesHint">press Yes below, or on A.U.T.O's own page</span>. A.U.T.O keeps its own list of what each machine may do.</p>
+      <div class="mc"><button class="quiet" id="autoFleet">Machines</button><button class="quiet" id="autoProblems">Problems</button><span id="autoMsg" class="msg" role="status" aria-live="polite"></span></div>
+      <pre class="logs" id="autoOut" aria-live="polite">Press Machines or Problems.</pre>
+    </section>
+    <section aria-labelledby="autoAskTitle">
+      <h2 id="autoAskTitle">Ask A.U.T.O</h2>
+      <form id="autoForm">
+        <div><label for="autoOp">What</label><select id="autoOp"></select></div>
+        <div id="autoArgs" class="form-row" style="margin-top:8px"></div>
+        <button type="submit" style="margin-top:8px" id="autoGo">Start</button>
+        <p class="msg" id="autoFormMsg" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+    <section aria-labelledby="autoRunsTitle">
+      <h2 id="autoRunsTitle">Runs</h2>
+      <p class="hint">What you asked A.U.T.O for, newest first. Runs are kept until A.U.T.O restarts.</p>
+      <div class="tablewrap"><table><thead><tr><th>When</th><th>What</th><th>State</th><th>Answer</th><th></th></tr></thead><tbody id="autoRuns"></tbody></table></div>
+    </section>
+  </div>
+
+  <section id="firstView" class="hidden" style="max-width:480px">
+    <h2>Pick your own password</h2>
+    <p class="hint" id="firstHint">Wizard reset your account. Pick a new password to carry on.</p>
+    <form id="firstForm">
+      <div id="firstNameRow" class="hidden"><label for="firstName">New name (lowercase, like sam)</label><input id="firstName" autocomplete="username"></div>
+      <div style="margin-top:10px"><label for="firstPass">New password (8 or more characters, not changeme)</label><input id="firstPass" type="password" autocomplete="new-password" minlength="8" required></div>
+      <button type="submit" style="margin-top:10px">Save</button>
+      <p class="msg" id="firstMsg" role="status" aria-live="polite"></p>
+    </form>
+  </section>
 
   <section id="accountView" class="hidden" style="max-width:480px">
     <h2>Your password</h2>
@@ -234,10 +332,14 @@
   </section>
 </div>
 
+<dialog id="logsDlg" aria-labelledby="logsDlgTitle">
+  <div class="dlg-head"><h2 id="logsDlgTitle">Recent problems</h2><button class="quiet" onclick="this.closest('dialog').close()" aria-label="Close recent problems">Close</button></div>
+  <pre class="logs" id="logsDlgBody"></pre>
+</dialog>
 <dialog id="upd" aria-labelledby="updTitle">
   <div class="dlg-head"><h2 id="updTitle">Updates</h2><button class="quiet" id="updClose" aria-label="Close updates">Close</button></div>
   <p class="hint" id="updMeta"></p>
-  <div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px"><button class="quiet" id="onIt">I'm on it</button><button class="quiet" id="offIt">I'm done</button></div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px"><button class="quiet" id="onIt">I'm on it</button><button class="quiet" id="offIt">I'm done</button><button class="quiet hidden" id="updConfirm">✅ Confirmed up</button></div>
   <form id="updForm" style="display:flex;gap:6px"><input id="updText" maxlength="500" aria-label="Post an update" placeholder="Post an update (what you saw, what you tried)"><button type="submit">Post</button></form>
   <p class="msg" id="updMsg" role="status" aria-live="polite"></p>
   <ul class="tl" id="updList"></ul>
@@ -246,6 +348,7 @@
 <script>
 const $ = id => document.getElementById(id);
 let me = null, timer = null, cards = [];
+const openGroups = new Set();
 
 function el(tag, attrs, ...kids) {
   const e = document.createElement(tag);
@@ -271,43 +374,70 @@ function show(view) {
   $('loginView').classList.toggle('hidden', view !== 'login');
   $('boardView').classList.toggle('hidden', view !== 'board');
   $('ownerView').classList.toggle('hidden', view !== 'owner');
+  $('autoView').classList.toggle('hidden', view !== 'auto');
   $('accountView').classList.toggle('hidden', view !== 'account');
-  $('nav').classList.toggle('hidden', view === 'login');
-  $('menu').classList.toggle('hidden', view === 'login');
+  $('firstView').classList.toggle('hidden', view !== 'first');
+  $('nav').classList.toggle('hidden', view === 'login' || view === 'first');
+  $('menu').classList.toggle('hidden', view === 'login' || view === 'first');
   $('nav').classList.remove('open'); $('menu').setAttribute('aria-expanded', 'false');
   document.querySelectorAll('nav [data-view]').forEach(b => { if (b.dataset.view === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   clearInterval(timer);
   clearInterval(roomTimer);
-  if (view === 'board') { loadBoard(); timer = setInterval(loadBoard, 30000); loadRoom(); roomTimer = setInterval(loadRoom, 4000); }
+  clearInterval(srvTimer);
+  clearInterval(actTimer);
+  clearInterval(autoTimer);
+  if (view === 'board') { loadBoard(); timer = setInterval(loadBoard, 30000); loadRoom(); roomTimer = setInterval(loadRoom, 4000);
+    if (me && me.server_view) { loadServer(); srvTimer = setInterval(loadServer, 5000); }
+    loadActivity(); actTimer = setInterval(loadActivity, 10000); }
   if (view === 'owner') loadOwner();
+  if (view === 'auto') { loadAuto(); autoTimer = setInterval(loadAutoRuns, 3000); }
 }
 
 const ago = s => { const d = Math.max(0, Date.now() / 1000 - s); return d < 60 ? Math.round(d) + 's ago' : d < 3600 ? Math.round(d / 60) + ' min ago' : d < 172800 ? Math.round(d / 3600) + ' h ago' : Math.round(d / 86400) + ' days ago'; };
 const pct = v => v < 0 ? '–' : v + '%';
-const stateOf = c => c.cause ? 'knock' : c.status;
-const words = { up: 'Up', down: 'Down', pending: 'Waiting', knock: 'Blocked' };
+const stateOf = c => c.cause ? 'knock' : c.warn ? 'warn' : c.status;
+const words = { up: 'Up', down: 'Down', pending: 'Waiting', knock: 'Blocked', warn: 'Needs a look' };
 
 async function loadBoard() {
   let data;
   try { data = await api('/api/board'); } catch (e) { $('groups').replaceChildren(el('p', { class: 'msg bad' }, e.message)); return; }
   cards = data.services;
-  const up = cards.filter(c => c.status === 'up').length, down = cards.filter(c => c.status === 'down' && !c.cause).length, knock = cards.filter(c => c.cause).length;
+  const allQuiet = cards.some(c => c.quiet && c.quiet.service === '*');
+  $('quietAll').textContent = allQuiet ? '🔔 End quiet' : '🤫 Quiet all';
+  const up = cards.filter(c => c.status === 'up').length, down = cards.filter(c => c.status === 'down' && !c.cause).length, knock = cards.filter(c => c.cause).length, look = cards.filter(c => c.warn).length;
   const last = Math.max(0, ...cards.map(c => c.checked_at || 0));
-  $('stats').replaceChildren(
+  $('stats').replaceChildren(...[
     el('span', { class: 'pill up' }, up + ' up'),
     el('span', { class: 'pill' + (down ? ' down' : '') }, down + ' down'),
     knock ? el('span', { class: 'pill knock' }, knock + ' blocked by those') : null,
-    last ? el('span', { class: 'pill' }, 'checked ' + ago(last)) : null);
+    look ? el('span', { class: 'pill warn' }, look + ' need a look') : null,
+    allQuiet ? el('span', { class: 'pill' }, '🤫 quiet') : null,
+    last ? el('span', { class: 'pill' }, 'checked ' + ago(last)) : null].filter(Boolean));
   const groups = {};
   for (const c of cards) (groups[c.group] ||= []).push(c);
-  const order = { down: 0, knock: 1, pending: 2, up: 3 };
+  const order = { down: 0, knock: 1, warn: 2, pending: 3, up: 4 };
+  const fineCard = c => c.status === 'up' && !c.warn;
   const out = [];
   for (const g of Object.keys(groups).sort()) {
     const list = groups[g].sort((a, b) => order[stateOf(a)] - order[stateOf(b)] || a.name.localeCompare(b.name));
-    const bad = list.filter(c => c.status !== 'up').length;
-    out.push(el('div', { class: 'group' },
-      el('h3', {}, g, el('span', {}, bad ? bad + ' need attention' : 'all good')),
-      el('div', { class: 'rows' }, ...list.map(row))));
+    const bad = list.filter(c => !fineCard(c)).length;
+    // A big group that's all fine folds up, so 100 containers don't bury what's broken.
+    const fold = !bad && list.length > 6;
+    const head = el('summary', {}, g, el('span', {}, bad ? bad + ' need attention' : 'all good · ' + list.length));
+    const d = el('details', { class: 'group' }, head);
+    if (!fold || openGroups.has(g)) d.open = true;
+    d.addEventListener('toggle', () => { if (d.open) openGroups.add(g); else openGroups.delete(g); });
+    if (bad) {
+      d.append(el('div', { class: 'rows' }, ...list.filter(c => !fineCard(c)).map(row)));
+      const fine = list.filter(fineCard);
+      if (fine.length > 6) {
+        const more = el('details', { class: 'more-up' }, el('summary', {}, fine.length + ' more up'), el('div', { class: 'rows' }, ...fine.map(row)));
+        if (openGroups.has(g + '+')) more.open = true;
+        more.addEventListener('toggle', () => { if (more.open) openGroups.add(g + '+'); else openGroups.delete(g + '+'); });
+        d.append(more);
+      } else if (fine.length) d.lastChild.append(...fine.map(row));
+    } else d.append(el('div', { class: 'rows' }, ...list.map(row)));
+    out.push(d);
   }
   if (!cards.length) out.push(el('p', { class: 'hint' }, 'Nothing to show yet. Ask Wizard which services you can see.'));
   $('groups').replaceChildren(...out);
@@ -317,24 +447,115 @@ function row(c) {
   const st = stateOf(c);
   const beats = el('div', { class: 'beats', 'aria-label': 'Last ' + c.beats.length + ' checks' });
   for (let i = c.beats.length; i < 40; i++) beats.append(el('i', { class: 'e' }));
-  for (const b of c.beats) beats.append(el('i', { class: b ? '' : 'd' }));
+  // An update or log line posted between two checks sits on the later one; hover to read it.
+  const at = c.beat_at || [], marks = c.marks || [];
+  c.beats.forEach((b, i) => {
+    const from = i ? at[i - 1] : -Infinity, to = i === c.beats.length - 1 ? Infinity : at[i];
+    const here = marks.filter(m => m.at > from && m.at <= to).sort((x, y) => x.at - y.at);
+    const w = b && (c.beat_warn || [])[i];
+    const cell = el('i', { class: (b ? (w ? 'w' : '') : 'd') + (here.length ? ' m' : '') });
+    cell.dataset.tip = (at[i] ? new Date(at[i] * 1000).toLocaleString([], { hour: 'numeric', minute: '2-digit', month: 'short', day: 'numeric' }) + (b ? (w ? ' needed a look' : ' up') : ' down') : '') +
+      here.map(m => '\n' + new Date(m.at * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ' ' + m.who + ': ' + m.text).join('');
+    if (here.length) { cell.tabIndex = 0; cell.setAttribute('role', 'button'); cell.setAttribute('aria-label', cell.dataset.tip); }
+    beats.append(cell);
+  });
   const msg = el('div', { class: 'rowmsg', role: 'status', 'aria-live': 'polite' });
   const acts = el('div', { class: 'acts' });
   const two = (lg, sh) => [el('span', { class: 'lg' }, lg), el('span', { class: 'sh', 'aria-hidden': 'true' }, sh)];
   if (c.status === 'down') acts.append(el('button', { class: 'askb', 'aria-label': 'Ask T.I.T.A.N about ' + c.name, onclick: () => askAbout(c) }, ...two('Ask T.I.T.A.N', '🔎 Ask')));
-  for (const a of c.actions) acts.append(el('button', { class: 'quiet', onclick: () => act(c, a, msg) }, ...(a.label === 'Check again' ? two('Check again', 'Check') : [a.label])));
-  if (c.link && /^https?:\/\//.test(c.link)) acts.append(el('a', { class: 'open', href: c.link, target: '_blank', rel: 'noopener', 'aria-label': 'Open ' + c.name }, ...two('Open', '↗')));
+  // A healthy card keeps its fixes behind "More": Restart on something that works is clutter.
+  const btn = a => el('button', { class: 'quiet', onclick: () => act(c, a, msg) }, ...(a.label === 'Check again' ? two('Check again', 'Check') : [a.label]));
+  const extra = c.actions.filter(a => a.action !== 'check_now');
+  const owner = me && me.role === 'owner';
+  const quietBtn = (label, hours) => el('button', { class: 'quiet', title: 'No alerts or automatic fixes while you work on it', onclick: () => setQuiet(c.id, hours, msg) }, label);
+  const quietBtns = (owner || c.runs) && !c.quiet ? [quietBtn('🤫 Quiet', 0)] : [];
+  for (const a of c.actions.filter(a => a.action === 'check_now')) acts.append(btn(a));
+  if (c.quiet && c.quiet.service === c.id) acts.append(el('button', { class: 'quiet', title: 'It works again: end quiet and turn alerts back on', onclick: () => confirmUp(c.id, msg) }, '✅ Confirmed up'));
+  if (c.status === 'up' && extra.length + quietBtns.length) {
+    const hidden = [...extra.map(btn), ...quietBtns];
+    hidden.forEach(b => b.hidden = true);
+    const more = el('button', { class: 'quiet', 'aria-expanded': 'false', 'aria-label': 'More for ' + c.name, onclick: () => {
+      const on = more.getAttribute('aria-expanded') !== 'true';
+      more.setAttribute('aria-expanded', String(on));
+      hidden.forEach(b => b.hidden = !on);
+      more.replaceChildren(...(on ? two('Less', '−') : two('More', '⋯')));
+    } }, ...two('More', '⋯'));
+    acts.append(more, ...hidden);
+  } else { for (const a of extra) acts.append(btn(a)); acts.append(...quietBtns); }
   acts.append(el('button', { class: 'quiet', 'aria-label': 'Updates for ' + c.name, onclick: () => openUpdates(c) }, ...two('Updates', '📝'), c.updates_24h ? ' (' + c.updates_24h + ')' : ''));
   return el('div', { class: 'row' },
     el('div', { class: 'st ' + st }, el('i'), words[st]),
     el('div', { class: 'what' },
-      el('div', {}, el('span', { class: 'mst ' + st }, '● ' + words[st]), el('b', {}, c.name + (c.personal ? ' (yours)' : '')), ' ', el('span', { class: 'd' }, c.detail)),
+      el('div', {}, el('span', { class: 'mst ' + st }, '● ' + words[st]), el('b', {}, c.name + (c.personal ? ' (yours)' : '')), c.runs ? el('span', { class: 'pill runs' }, 'you run this') : null, ' ', el('span', { class: 'd' }, c.detail)),
       c.cause ? el('div', { class: 'c' }, '↳ because ' + c.cause + ' is down') : null,
+      c.quiet ? el('div', { class: 'q' }, '🤫 ' + (c.quiet.service === '*' ? 'Everything is quiet' : 'Quiet') + (c.quiet.until ? ' until ' + new Date(c.quiet.until * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '') + (c.quiet.why ? ': ' + c.quiet.why : '') + (owner ? '' : '. ' + (me.owner_name || 'The owner') + ' is working on it.')) : null,
       c.info.length ? el('div', { class: 'x' }, c.info.join(' · ')) : null,
       c.working.length ? el('div', { class: 'w' }, '🛠 ' + c.working.join(', ') + ' on it') : null),
     beats,
     el('div', { class: 'pct', title: '7 days ' + pct(c.uptime['7d']) + ', 30 days ' + pct(c.uptime['30d']) }, el('b', {}, pct(c.uptime['24h'])), el('br'), el('span', { class: 'lbl' }, '24h')),
     acts, msg);
+}
+
+$('quietAll').addEventListener('click', () => setQuiet('*', cards.some(c => c.quiet && c.quiet.service === '*') ? -1 : 0));
+
+$('srv').addEventListener('toggle', () => { try { localStorage.setItem('titan.srv', $('srv').open ? '1' : '0'); } catch {} });
+// The server panel (owner): CPU, memory, disks and GPUs, like btop.
+let srvTimer = null;
+const gb = n => (n / 1073741824).toFixed(n >= 107374182400 ? 0 : 1) + 'G';
+const tb = n => n >= 1099511627776 ? (n / 1099511627776).toFixed(1) + 'T' : gb(n);
+function meter(label, pct, right, sub) {
+  const p = Math.max(0, Math.min(100, pct || 0));
+  const bar = el('div', { class: 'bar', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(Math.round(p)), 'aria-label': label }, el('i', { class: p >= 90 ? 'h' : p >= 75 ? 'w' : '', style: 'width:' + p + '%' }));
+  return [el('div', {}, el('div', { class: 'm' }, el('span', { title: label }, label), bar, el('span', {}, right)), sub ? el('div', { class: 'sub' }, sub) : null)];
+}
+async function loadServer() {
+  let h;
+  try { h = (await api('/api/server')).server; } catch (e) { $('srvSum').textContent = 'Server: ' + e.message; return; }
+  const up = h.uptime_seconds >= 86400 ? Math.floor(h.uptime_seconds / 86400) + 'd up' : Math.floor(h.uptime_seconds / 3600) + 'h up';
+  const pc = n => Math.round(n) + '%';
+  const sum = [el('span', {}, 'Server'), el('span', {}, 'CPU ', el('b', {}, pc(h.cpu_percent)))];
+  if (h.mem_total) sum.push(el('span', {}, 'RAM ', el('b', {}, pc(100 * h.mem_used / h.mem_total))));
+  for (const d of h.disks) sum.push(el('span', {}, d.name + ' ', el('b', {}, pc(100 * d.used / d.total))));
+  if (h.gpus.length) sum.push(el('span', {}, 'GPU ', el('b', {}, h.gpus.map(g => pc(g.busy_percent)).join(' '))));
+  $('srvSum').replaceChildren(...sum);
+  const out = [];
+  out.push(...meter('CPU', h.cpu_percent, pc(h.cpu_percent), (h.cores ? h.cores + ' threads · ' : '') + 'load ' + h.load_1m.toFixed(1) + ' · ' + up));
+  if (h.mem_total) out.push(...meter('RAM', 100 * h.mem_used / h.mem_total, gb(h.mem_used) + '/' + gb(h.mem_total)));
+  for (const d of h.disks) out.push(...meter(d.name, 100 * d.used / d.total, tb(d.used) + '/' + tb(d.total)));
+  for (const g of h.gpus) out.push(...meter(g.name, g.busy_percent, pc(g.busy_percent), 'VRAM ' + gb(g.mem_used) + '/' + gb(g.mem_total) + (g.temp_c ? ' · ' + Math.round(g.temp_c) + '°C' : '')));
+  $('srvBody').replaceChildren(...out);
+}
+
+// ---- the activity / media panel ----
+let actTimer = null;
+const ago2 = t => { const s = Math.max(0, Date.now() / 1000 - t); return s < 60 ? Math.round(s) + 's' : s < 3600 ? Math.round(s / 60) + 'm' : s < 86400 ? Math.round(s / 3600) + 'h' : Math.round(s / 86400) + 'd'; };
+function jumpTo(id) {
+  const c = cards.find(x => x.id === id); if (c) openUpdates(c);
+}
+async function loadActivity() {
+  let r;
+  try { r = await api('/api/activity'); } catch (e) { $('feed').replaceChildren(el('li', {}, e.message)); return; }
+  $('feed').replaceChildren(...(r.items.length ? r.items.map(i => el('li', { title: new Date(i.at * 1000).toLocaleString(), onclick: () => i.service && jumpTo(i.service) },
+    el('span', { class: 't' }, ago2(i.at)),
+    el('span', {}, i.kind === 'needs_you' ? el('span', { class: 'need' }, '⚠ ') : null, i.service ? el('b', {}, i.name + ' ') : null,
+      el('span', { class: i.kind === 'titan' ? 'bot' : '' }, (i.kind === 'person' ? i.who + ': ' : '') + i.text)))) :
+    [el('li', { class: 'hint' }, 'Nothing has happened yet.')]));
+}
+
+
+async function confirmUp(id, msg) {
+  try { const r = await api('/api/confirm/' + encodeURIComponent(id), { method: 'POST' }); if (msg) { msg.className = 'rowmsg msg good'; msg.textContent = r.result; } }
+  catch (e) { if (msg) { msg.className = 'rowmsg msg bad'; msg.textContent = e.message; } }
+  loadBoard(); if ($('upd').open) loadUpdates();
+}
+
+async function setQuiet(id, hours, msg) {
+  try {
+    const r = hours < 0 ? await api('/api/owner/quiet/' + encodeURIComponent(id), { method: 'DELETE' })
+      : await api('/api/owner/quiet', { method: 'POST', body: { service: id, hours } });
+    if (msg) { msg.className = 'rowmsg msg good'; msg.textContent = r.result; }
+  } catch (e) { if (msg) { msg.className = 'rowmsg msg bad'; msg.textContent = e.message; } }
+  loadBoard();
 }
 
 async function act(c, a, msg) {
@@ -364,6 +585,12 @@ async function decide(p, yes, where, buttons = []) {
 }
 
 async function showLogs(c) {
+  if (me.role !== 'owner') {
+    $('logsDlgTitle').textContent = 'Recent problems: ' + c.name; $('logsDlgBody').textContent = 'Loading…'; $('logsDlg').showModal();
+    try { const r = await api('/api/owner/problems', { method: 'POST', body: { service: c.id } }); $('logsDlgBody').textContent = (r.lines || []).join('\n') || 'No log lines.'; }
+    catch (e) { $('logsDlgBody').textContent = e.message; }
+    return;
+  }
   show('owner');
   $('logsBox').classList.remove('hidden');
   $('logsTitle').textContent = 'Recent problems: ' + c.name;
@@ -371,6 +598,28 @@ async function showLogs(c) {
   try { const r = await api('/api/owner/problems', { method: 'POST', body: { service: c.id } }); $('logs').textContent = (r.lines || []).join('\n') || 'No log lines.'; }
   catch (e) { $('logs').textContent = e.message; }
 }
+
+// ---- the bubble over an uptime dot: hover, tap or focus shows what was posted then ----
+const tip = el('div', { class: 'tip', id: 'tip', role: 'tooltip', hidden: true });
+document.body.append(tip);
+let tipFor = null;
+function showTip(cell) {
+  if (!cell || !cell.dataset.tip) { tip.hidden = true; tipFor = null; return; }
+  tipFor = cell;
+  const [head, ...notes] = cell.dataset.tip.split('\n');
+  tip.replaceChildren(el('b', {}, head), ...notes.map(n => el('div', {}, n)));
+  tip.hidden = false;
+  const r = cell.getBoundingClientRect(), w = Math.min(320, window.innerWidth - 32);
+  tip.style.maxWidth = w + 'px';
+  const left = Math.max(16, Math.min(window.innerWidth - tip.offsetWidth - 16, r.left + r.width / 2 - tip.offsetWidth / 2));
+  const top = r.top - tip.offsetHeight - 8 > 8 ? r.top - tip.offsetHeight - 8 : r.bottom + 8;
+  tip.style.left = left + window.scrollX + 'px'; tip.style.top = top + window.scrollY + 'px';
+}
+document.addEventListener('mouseover', e => { const c = e.target.closest && e.target.closest('.beats i'); if (c) showTip(c); else if (tipFor && !e.target.closest('.tip')) showTip(null); });
+document.addEventListener('click', e => { const c = e.target.closest && e.target.closest('.beats i'); if (c && c.dataset.tip) { showTip(c); } else if (!e.target.closest('.tip')) showTip(null); });
+document.addEventListener('focusin', e => { if (e.target.matches && e.target.matches('.beats i')) showTip(e.target); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') showTip(null); });
+window.addEventListener('scroll', () => showTip(null), { passive: true });
 
 // ---- chat: short caveman answers, Explain for the long one ----
 const onlyEmoji = t => /^\p{Extended_Pictographic}[\u{FE0F}\u{200D}\p{Extended_Pictographic}]*$/u.test(t.trim());
@@ -393,7 +642,7 @@ async function send(text) {
   const done = looking();
   try {
     const t = await api('/api/chat', { method: 'POST', body: { message: text } });
-    done();
+    done(); loadBoard(); // a reply may have changed the board (quiet, a fix)
     const b = say('bot', t.reply);
     if (!onlyEmoji(t.reply) && t.verdict.verdict === 'allow') {
       const ex = el('button', { class: 'quiet', onclick: async () => {
@@ -425,8 +674,8 @@ function roomLine(l) {
   const mine = me && l.author === me.name;
   const nick = l.bot ? 'T.I.T.A.N' : l.author;
   const p = el('p', { class: l.bot ? 'bot' : '', 'data-id': l.id },
-    el('span', { class: 'ts' }, '[' + hhmm(l.at) + '] '),
-    el('span', { class: 'nick' + (mine ? ' mine' : '') }, '<' + nick + '> '),
+    el('span', { class: 'ts' }, hhmm(l.at)),
+    el('span', { class: 'nick' + (mine ? ' mine' : '') }, nick),
     l.removed ? el('span', { class: 'gone' }, '(removed by ' + (me.owner_name || 'the owner') + ')') : el('span', { class: 'tx' }, l.text));
   if (me && me.role === 'owner' && !l.removed) p.append(el('button', { class: 'rm', 'aria-label': 'Remove this line', onclick: async () => {
     try { await api('/api/owner/room/' + l.id, { method: 'DELETE' }); p.replaceWith(roomLine({ ...l, removed: true })); } catch (e) { $('irc').append(el('p', { class: 'gone' }, '* ' + e.message)); }
@@ -486,8 +735,14 @@ async function loadUpdates() {
     const r = await api('/api/updates/' + encodeURIComponent(c.id));
     const chk = r.checked && r.checked[0];
     $('updMeta').textContent = (chk ? 'Last check ' + ago(chk.at) + ': ' + chk.detail + '. ' : '') + (r.working.length ? r.working.join(', ') + ' working on it.' : 'Nobody is working on it.');
+    const live = cards.find(x => x.id === c.id) || c;
+    $('updConfirm').classList.toggle('hidden', !(live.quiet && live.quiet.service === c.id));
     $('updList').replaceChildren(...(r.updates.length ? r.updates.map(u => el('li', {},
-      el('div', { class: 't' }, new Date(u.at * 1000).toLocaleString() + ' · ', el('span', { class: u.bot ? 'bot' : '' }, u.bot ? 'T.I.T.A.N' : u.author)), u.text)) :
+      el('div', { class: 't' }, new Date(u.at * 1000).toLocaleString() + ' · ', el('span', { class: u.bot ? 'bot' : '' }, u.bot ? 'T.I.T.A.N' : u.author),
+        el('span', { class: 'fwd' },
+          roomOn ? el('button', { class: 'quiet small', title: 'Share this in #room, with a question for T.I.T.A.N', onclick: () => forward(c, u, 'room') }, '→ room') : null,
+          el('button', { class: 'quiet small', title: 'Ask T.I.T.A.N about this', onclick: () => forward(c, u, 'titan') }, '→ T.I.T.A.N'))),
+      u.text)) :
       [el('li', { class: 'hint' }, 'No updates yet.')]));
   } catch (e) { $('updMsg').className = 'msg bad'; $('updMsg').textContent = e.message; }
 }
@@ -497,29 +752,130 @@ async function postUpdate(body) {
 }
 $('updForm').addEventListener('submit', ev => { ev.preventDefault(); postUpdate({ text: $('updText').value }); });
 $('onIt').addEventListener('click', () => postUpdate({ working: true }));
+$('updConfirm').addEventListener('click', () => confirmUp(updCard.id, $('updMsg')));
+// forward puts an update into the room (as a /titan question) or your own chat, ready to finish and send.
+function forward(c, u, where) {
+  const quote = c.name + ' update' + (u.bot ? ' from T.I.T.A.N' : ' from ' + u.author) + ': "' + u.text.slice(0, 220) + '"';
+  $('upd').close();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (where === 'room') { tab('room'); $('roomText').value = '/titan ' + quote + ' '; $('roomText').focus(); }
+  else { tab('me'); $('chatText').value = quote + ' '; $('chatText').focus(); }
+}
 $('offIt').addEventListener('click', () => postUpdate({ working: false }));
 $('updClose').addEventListener('click', () => $('upd').close());
 
+function showModelCalls(on) {
+  $('mcSwitch').setAttribute('aria-checked', String(on));
+  $('mcSwitch').textContent = on ? 'On' : 'Off';
+  $('mcMsg').textContent = on ? 'T.I.T.A.N may call models.' : 'Model calls are off. Nothing goes to a model.';
+}
+$('mcSwitch').addEventListener('click', async () => {
+  const on = $('mcSwitch').getAttribute('aria-checked') !== 'true';
+  try { showModelCalls((await api('/api/owner/model-calls', { method: 'PUT', body: { on } })).on); }
+  catch (e) { $('mcMsg').textContent = e.message; }
+});
+// The A.U.T.O section (owners, when A.U.T.O is connected).
+let autoTimer, autoInfo = null;
+const autoWords = { queued: 'Queued', running: 'Running', waiting_for_approval: 'Waiting for a Yes', stopping: 'Stopping', completed: 'Done', failed: 'Failed', cancelled: 'Cancelled', interrupted: 'Interrupted' };
+function autoArgsFor(name) {
+  const op = (autoInfo.ops || []).find(o => o.name === name);
+  $('autoArgs').replaceChildren(...((op && op.args) || []).map(a => el('div', {},
+    el('label', { for: 'autoArg_' + a.name }, a.name + (a.required ? '' : ' (optional)')),
+    el('input', { id: 'autoArg_' + a.name, 'data-arg': a.name, placeholder: a.title, required: a.required ? 'required' : null, autocomplete: 'off' }))));
+  $('autoGo').textContent = op && op.changes ? 'Offer this fix' : 'Start';
+}
+async function loadAuto() {
+  try {
+    autoInfo = await api('/api/owner/auto');
+    $('autoYesHint').textContent = autoInfo.approve ? 'press Yes below, or on A.U.T.O\'s own page' : 'on A.U.T.O\'s own page (its key for T.I.T.A.N has no approve scope)';
+    const keep = $('autoOp').value;
+    $('autoOp').replaceChildren(...autoInfo.ops.map(o => el('option', { value: o.name }, o.name + ': ' + o.title)));
+    if (keep && autoInfo.ops.some(o => o.name === keep)) $('autoOp').value = keep;
+    autoArgsFor($('autoOp').value);
+    $('autoMsg').textContent = '';
+  } catch (e) { $('autoMsg').className = 'msg bad'; $('autoMsg').textContent = e.message; }
+  loadAutoRuns();
+}
+async function loadAutoRuns() {
+  let runs;
+  try { runs = (await api('/api/owner/auto/runs')).runs; } catch (e) { $('autoRuns').replaceChildren(el('tr', {}, el('td', { colspan: 5, class: 'hint' }, e.message))); return; }
+  const what = r => r.op + ' ' + Object.entries(r.args || {}).filter(([k]) => k !== 'why').map(([, v]) => v).join(' ');
+  $('autoRuns').replaceChildren(...(runs.length ? runs.map(r => {
+    const live = !['completed', 'failed', 'cancelled', 'interrupted'].includes(r.status);
+    const btns = [];
+    if (r.status === 'waiting_for_approval' && autoInfo && autoInfo.approve) {
+      btns.push(el('button', { class: 'small', onclick: () => autoAct(r, 'answer', { yes: true }) }, 'Yes'), ' ',
+        el('button', { class: 'quiet small', onclick: () => autoAct(r, 'answer', { yes: false }) }, 'No'), ' ');
+    }
+    if (live) btns.push(el('button', { class: 'quiet small', 'aria-label': 'Stop ' + what(r), onclick: () => autoAct(r, 'stop') }, 'Stop'));
+    const ans = r.error ? r.error.message : r.approval ? r.approval.text : (r.output || '');
+    return el('tr', {}, el('td', {}, ago(r.created_at / 1000)), el('td', {}, what(r)),
+      el('td', {}, el('span', { class: 'pill' + (r.status === 'completed' ? ' up' : r.status === 'failed' ? ' down' : live ? ' knock' : '') }, autoWords[r.status] || r.status)),
+      el('td', {}, el('details', {}, el('summary', {}, ans.split('\n')[0].slice(0, 90) || '–'), el('pre', { class: 'logs' }, ans))),
+      el('td', {}, ...btns));
+  }) : [el('tr', {}, el('td', { colspan: 5, class: 'hint' }, 'Nothing asked yet.'))]));
+}
+async function autoAct(r, what, body) {
+  try { await api('/api/owner/auto/runs/' + encodeURIComponent(r.run_id) + '/' + what, { method: 'POST', body: body || {} }); }
+  catch (e) { $('autoFormMsg').className = 'msg bad'; $('autoFormMsg').textContent = e.message; }
+  loadAutoRuns();
+}
+async function autoRead(op) {
+  $('autoMsg').className = 'msg'; $('autoMsg').textContent = 'Asking A.U.T.O…';
+  try { const r = await api('/api/owner/auto/read', { method: 'POST', body: { op } }); $('autoOut').textContent = r.output || (r.error && r.error.message) || 'No answer.'; $('autoMsg').textContent = ''; }
+  catch (e) { $('autoMsg').className = 'msg bad'; $('autoMsg').textContent = e.message; }
+}
+$('autoFleet').addEventListener('click', () => autoRead('fleet'));
+$('autoProblems').addEventListener('click', () => autoRead('problems'));
+$('autoOp').addEventListener('change', () => autoArgsFor($('autoOp').value));
+$('autoForm').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const args = {};
+  document.querySelectorAll('#autoArgs [data-arg]').forEach(i => { if (i.value.trim()) args[i.dataset.arg] = i.value.trim(); });
+  $('autoGo').disabled = true;
+  try {
+    const r = await api('/api/owner/auto/runs', { method: 'POST', body: { op: $('autoOp').value, args } });
+    $('autoFormMsg').className = 'msg good';
+    $('autoFormMsg').textContent = r.changes ? 'Offered. It runs after a Yes.' : 'Started. It shows under Runs.';
+    document.querySelectorAll('#autoArgs [data-arg]').forEach(i => { i.value = ''; });
+  } catch (e) { $('autoFormMsg').className = 'msg bad'; $('autoFormMsg').textContent = e.message; }
+  $('autoGo').disabled = false;
+  loadAutoRuns();
+});
+
 async function loadOwner() {
+  api('/api/owner/model-calls').then(r => showModelCalls(r.on)).catch(e => { $('mcMsg').textContent = e.message; });
   try {
     const notes = await api('/api/owner/inbox');
     $('inbox').replaceChildren(...(notes.length ? notes.map(n => el('tr', {},
       el('td', {}, ago(n.at)), el('td', {}, n.kind.replace('_', ' ')), el('td', {}, n.name), el('td', {}, n.text),
       el('td', {}, el('button', { class: 'quiet small', onclick: async () => { await api('/api/owner/inbox/' + n.id + '/done', { method: 'POST' }); loadOwner(); } }, 'Done')))) :
       [el('tr', {}, el('td', { colspan: 5, class: 'hint' }, 'Nothing waiting.'))]));
-    const people = await api('/api/owner/users');
+    const { users: people, runnable } = await api('/api/owner/users');
+    const names = Object.fromEntries(runnable.map(s => [s.id, s.name]));
     $('people').replaceChildren(...people.map(u => {
+      const self = u.name === me.name;
       const role = el('select', { 'aria-label': 'Role for ' + u.name }, ...['friend', 'family', 'owner'].map(r => { const o = el('option', { value: r }, r); if (r === u.role) o.selected = true; return o; }));
       role.addEventListener('change', () => change(u.name, { role: role.value }));
-      const pw = el('input', { type: 'text', minlength: 8, 'aria-label': 'New password for ' + u.name, autocomplete: 'off' });
-      return el('tr', {}, el('td', {}, u.name), el('td', {}, role),
-        el('td', {}, el('div', { style: 'display:flex;gap:6px' }, pw, el('button', { class: 'quiet small', onclick: () => change(u.name, { password: pw.value }) }, 'Set'))),
-        el('td', {}, u.name === me.name ? '' : el('button', { class: 'quiet small', onclick: () => remove(u.name) }, 'Remove')));
+      const runs = new Set(u.manages || []);
+      const boxes = runnable.map(s => el('label', { class: 'chk' }, el('input', { type: 'checkbox', value: s.id, checked: runs.has(s.id) || null }), ' ' + s.name));
+      const runsBox = u.role === 'owner' ? el('span', { class: 'hint' }, 'everything') : el('details', { class: 'runs' },
+        el('summary', {}, runs.size ? [...runs].map(id => names[id] || id).join(', ') : 'nothing extra'),
+        el('div', { class: 'chks' }, ...boxes),
+        el('button', { class: 'quiet small', onclick: () => change(u.name, { runs: boxes.map(b => b.firstChild).filter(b => b.checked).map(b => b.value) }) }, 'Save'));
+      const nn = el('input', { 'aria-label': 'New name for ' + u.name, autocomplete: 'off', placeholder: 'new name', size: 10 });
+      return el('tr', {}, el('td', {}, u.name, u.must_change ? el('div', { class: 'hint' }, 'waiting to pick a new ' + (u.must_change === 2 ? 'name and password' : 'password')) : null), el('td', {}, role),
+        el('td', {}, runsBox),
+        el('td', {}, self ? el('span', { class: 'hint' }, 'use Account') : el('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' },
+          el('button', { class: 'quiet small', title: 'Password becomes changeme; they pick a new one when they sign in', onclick: () => change(u.name, { reset: 'password' }, 'Reset. Tell ' + u.name + ' to sign in with changeme today.') }, 'Password'),
+          el('button', { class: 'quiet small', title: 'Password becomes changeme; they pick a new name and password when they sign in', onclick: () => change(u.name, { reset: 'name' }, 'Reset. Tell ' + u.name + ' to sign in with changeme today; they will pick a new name too.') }, 'Name + password'))),
+        el('td', {}, self ? '' : el('div', { style: 'display:flex;gap:6px' }, nn, el('button', { class: 'quiet small', onclick: () => change(u.name, { rename: nn.value }) }, 'Rename'))),
+        el('td', {}, self ? '' : el('button', { class: 'quiet small', onclick: () => remove(u.name) }, 'Remove')));
     }));
   } catch (e) { $('userMsg').className = 'msg bad'; $('userMsg').textContent = e.message; }
 }
-async function change(name, body) {
-  try { await api('/api/owner/users/' + encodeURIComponent(name), { method: 'POST', body }); $('userMsg').className = 'msg good'; $('userMsg').textContent = 'Saved ' + name + '.'; }
+async function change(name, body, said) {
+  try { const r = await api('/api/owner/users/' + encodeURIComponent(name), { method: 'POST', body }); $('userMsg').className = 'msg good'; $('userMsg').textContent = said || (r.name && r.name !== name ? 'Renamed ' + name + ' to ' + r.name + '. They sign in with the new name.' : 'Saved ' + name + '.'); }
   catch (e) { $('userMsg').className = 'msg bad'; $('userMsg').textContent = e.message; }
   loadOwner();
 }
@@ -530,11 +886,19 @@ async function remove(name) {
 }
 $('addUser').addEventListener('submit', async ev => {
   ev.preventDefault();
-  try { const r = await api('/api/owner/users', { method: 'POST', body: { name: $('nuName').value, role: $('nuRole').value, password: $('nuPass').value } }); $('userMsg').className = 'msg good'; $('userMsg').textContent = 'Added ' + r.name + '. Give them the password.'; $('addUser').reset(); }
+  try { const r = await api('/api/owner/users', { method: 'POST', body: { name: $('nuName').value, role: $('nuRole').value, password: $('nuPass').value } }); $('userMsg').className = 'msg good'; $('userMsg').textContent = 'Added ' + r.name + '. ' + (r.temp ? 'Tell them to sign in with changeme today; they pick their own password then.' : 'Give them the password.'); $('addUser').reset(); }
   catch (e) { $('userMsg').className = 'msg bad'; $('userMsg').textContent = e.message; }
   loadOwner();
 });
 
+$('firstForm').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  try {
+    const r = await api('/api/first', { method: 'POST', body: { name: $('firstName').value, password: $('firstPass').value } });
+    $('firstMsg').className = 'msg good'; $('firstMsg').textContent = r.result; $('firstForm').reset();
+    $('lname').value = r.name; setTimeout(() => show('login'), 1500);
+  } catch (e) { $('firstMsg').className = 'msg bad'; $('firstMsg').textContent = e.message; }
+});
 $('pwForm').addEventListener('submit', async ev => {
   ev.preventDefault();
   try { const r = await api('/api/password', { method: 'POST', body: { old: $('pwOld').value, new: $('pwNew').value } }); $('pwMsg').className = 'msg good'; $('pwMsg').textContent = r.result; setTimeout(() => show('login'), 1500); }
@@ -553,9 +917,19 @@ $('menu').addEventListener('click', () => { const o = $('nav').classList.toggle(
 
 async function start() {
   try { me = await api('/api/me'); } catch { show('login'); return; }
+  if (me.must_change) {
+    $('firstNameRow').classList.toggle('hidden', me.must_change !== 2);
+    $('firstName').required = me.must_change === 2;
+    $('firstHint').textContent = (me.owner_name || 'The owner') + ' reset your account. ' + (me.must_change === 2 ? 'Pick a new name and password' : 'Pick a new password') + ' to carry on.';
+    show('first'); return;
+  }
   $('whoami').textContent = me.name + ' · ' + me.role;
   $('menuWho').textContent = me.name;
   $('ownerTab').classList.toggle('hidden', me.role !== 'owner');
+  $('autoTab').classList.toggle('hidden', !me.auto);
+  $('quietAll').classList.toggle('hidden', me.role !== 'owner');
+  $('srv').classList.toggle('hidden', !me.server_view);
+  try { $('srv').open = localStorage.getItem('titan.srv') !== '0'; } catch {}
   if (me.faith_url) { $('faith').href = me.faith_url; $('faith').classList.remove('hidden'); } else $('faith').classList.add('hidden');
   if (!$('log').children.length) say('bot', '👋 Hi ' + me.name + '. Something broke? Tell me.');
   show('board');

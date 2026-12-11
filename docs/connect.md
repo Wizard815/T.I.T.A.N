@@ -15,7 +15,8 @@ Most apps need no setup. T.I.T.A.N finds them through Docker. Only add a line in
    Docker on Unraid ── every container: name, state, health, ports, Unraid web UI link
    AMP ── game servers (Enshrouded)
 
-  Overseer ──reads──► titan /api/events (pseudonyms, Bearer token). Nothing flows back.
+  Overseer ──reads──► titan /api/events (pseudonyms, Bearer token).
+  titan ──house_history──► Overseer /api/embed then /api/search (lookup token; optional, see docs/overseer.md)
 ```
 
 ## 1. Containers: automatic
@@ -58,7 +59,22 @@ These are read-only API calls with keys from env vars, set up per app: `info:` o
 
 `link: http://...` on any service in `titan.yaml` adds the same Open button.
 
-## 5. DASH, the handheld
+## 5. Another PC
+
+A second PC gets its own titan-hands that dials home. It holds that PC's Docker socket and its own allowlist, opens no port, and titan sends it work over its poll.
+
+1. On titan: add `hands.remotes: [{name: pc2, token_env: TITAN_HANDS_PC2_TOKEN}]` and put a long random token in that env var.
+2. On the other PC: `deploy/remote-hands/compose.yaml` with `TITAN_HOME` (titan's address), the same token as `TITAN_HANDS_TOKEN`, and `TITAN_HANDS_CONTAINERS` (what it may touch there).
+3. Give that PC's services `host: pc2`. Checks, logs and fixes for them go to pc2's hands. Its allowlist and hourly limit apply there, whatever titan asks.
+
+What goes wrong:
+
+- **"the titan-hands on pc2 isn't connected"**: it hasn't polled in 45 seconds. Check its container and that it can reach `TITAN_HOME`. Its log says "can't reach titan" with the reason.
+- **"Wrong token for a remote titan-hands"** in its log: the two tokens differ.
+- `GET /api/owner/hands` shows each remote, online or not, and its last poll.
+- Found containers (`discover:`) are read from the main hands only, not from remotes yet.
+
+## 6. DASH, the handheld
 
 DASH's T.I.T.A.N mod reads `GET /api/glance` with `Authorization: Bearer <TITAN_GLANCE_TOKEN>`. It gets counts (up, down, pending, owner notes), up to 6 down services with the reason and the "down because" service, and up to 40 services with their status:
 

@@ -17,6 +17,8 @@ export TITAN_CONFIG=demo/titan.yaml TITAN_DATA="$tmp/titan.db" TITAN_HANDS_TOKEN
 for u in "wizard owner" "sam family" "alex friend"; do
   set -- $u; TITAN_PASSWORD="password-$1" "$tmp/titan" user add "$1" "$2"
 done
+# With A.U.T.O's demo running (go run ./demo there), owners get the A.U.T.O tab.
+export TITAN_AUTO_URL=${TITAN_AUTO_URL:-http://127.0.0.1:9940} TITAN_AUTO_KEY=${TITAN_AUTO_KEY:-demo-titan-key-0123456789abcdef}
 TITAN_ADDR=127.0.0.1:9910 TITAN_EXPORT_TOKEN=demo-export "$tmp/titan" &
 echo "T.I.T.A.N demo on http://127.0.0.1:9910 (Ctrl-C stops it)"
 wait

@@ -19,6 +19,7 @@ import (
 	"github.com/wizard815/titan/internal/config"
 	"github.com/wizard815/titan/internal/db"
 	"github.com/wizard815/titan/internal/hands"
+	"github.com/wizard815/titan/internal/svccheck"
 )
 
 // Monitor is one Uptime Kuma monitor from a published status page.
@@ -139,6 +140,11 @@ type Runner struct {
 	Now   func() time.Time
 	// OnChange is called when a service goes up or down (not on its first check).
 	OnChange func(svc config.Service, r db.Result)
+	// OnWarn is called when a service that stays up starts or stops
+	// needing a look (a deep check's WARN).
+	OnWarn func(svc config.Service, r db.Result)
+	// AfterRound is called after every round of checks.
+	AfterRound func(ctx context.Context)
 
 	mu      sync.Mutex
 	last    map[string]db.Result
@@ -147,6 +153,7 @@ type Runner struct {
 	found   []config.Service // containers found through titan-hands
 	inv     map[string]hands.Container
 	invErr  error
+	deep    map[string]svccheck.Result // the newest deep check answer per service
 }
 
 func (r *Runner) now() time.Time {
@@ -229,16 +236,28 @@ func (r *Runner) Round(ctx context.Context) {
 	wg.Wait()
 	// Save every result before telling anyone, so a service that went down
 	// with the thing it depends on is reported as the knock-on it is.
-	var changed []int
+	var changed, warned []int
 	for i, s := range svcs {
-		if r.save(ctx, s, results[i]) {
+		ch, w := r.save(ctx, s, results[i])
+		if ch {
 			changed = append(changed, i)
+		}
+		if w {
+			warned = append(warned, i)
 		}
 	}
 	for _, i := range changed {
 		if r.OnChange != nil {
 			r.OnChange(svcs[i], results[i])
 		}
+	}
+	for _, i := range warned {
+		if r.OnWarn != nil {
+			r.OnWarn(svcs[i], results[i])
+		}
+	}
+	if r.AfterRound != nil {
+		r.AfterRound(ctx)
 	}
 }
 
@@ -280,14 +299,19 @@ func (r *Runner) importKuma(mons map[string]Monitor) {
 }
 
 func (r *Runner) record(ctx context.Context, s config.Service, res db.Result) {
-	if r.save(ctx, s, res) && r.OnChange != nil {
+	ch, w := r.save(ctx, s, res)
+	if ch && r.OnChange != nil {
 		r.OnChange(s, res)
+	}
+	if w && r.OnWarn != nil {
+		r.OnWarn(s, res)
 	}
 }
 
-// save stores a result and reports whether the service went up or down
-// (not on its first check).
-func (r *Runner) save(ctx context.Context, s config.Service, res db.Result) bool {
+// save stores a result and reports whether the service went up or down,
+// and whether a service that stayed up started or stopped needing a look
+// (neither on its first check).
+func (r *Runner) save(ctx context.Context, s config.Service, res db.Result) (changed, warned bool) {
 	if err := r.DB.AddResult(ctx, s.ID, res); err != nil {
 		slog.Warn("save result", "service", s.ID, "err", err)
 	}
@@ -298,7 +322,7 @@ func (r *Runner) save(ctx context.Context, s config.Service, res db.Result) bool
 	}
 	prev, had := r.last[s.ID]
 	r.last[s.ID] = res
-	return had && prev.OK != res.OK
+	return had && prev.OK != res.OK, had && prev.OK && res.OK && prev.Warn != res.Warn
 }
 
 func (r *Runner) check(ctx context.Context, s config.Service, mons map[string]Monitor, kumaErr error) db.Result {
@@ -314,6 +338,17 @@ func (r *Runner) check(ctx context.Context, s config.Service, mons map[string]Mo
 		return res
 	}
 	c := s.Check
+	if dr, ok := r.deepCheck(ctx, c); ok {
+		r.mu.Lock()
+		if r.deep == nil {
+			r.deep = map[string]svccheck.Result{}
+		}
+		r.deep[s.ID] = dr
+		r.mu.Unlock()
+		// WARN is up with a note; CRIT and UNKNOWN are down.
+		res.Warn = dr.State == svccheck.Warn
+		return done(dr.State == svccheck.OK || dr.State == svccheck.Warn, dr.Summary)
+	}
 	switch {
 	case c.Found != "":
 		k, ok, err := r.foundState(c.Found)
@@ -341,7 +376,7 @@ func (r *Runner) check(ctx context.Context, s config.Service, mons map[string]Mo
 		}
 		return done(true, "Answering")
 	case c.Container:
-		rep, err := r.Hands.Do(ctx, hands.OpState, s.Container)
+		rep, err := r.Hands.DoOn(ctx, s.Host, hands.OpState, s.Container)
 		if err != nil {
 			return done(false, err.Error())
 		}
@@ -362,7 +397,7 @@ func (r *Runner) check(ctx context.Context, s config.Service, mons map[string]Mo
 		}
 		return done(true, d)
 	case c.AMP:
-		rep, err := r.Hands.Do(ctx, hands.OpAMPState, s.AMP)
+		rep, err := r.Hands.DoOn(ctx, s.Host, hands.OpAMPState, s.AMP)
 		if err != nil {
 			return done(false, err.Error())
 		}

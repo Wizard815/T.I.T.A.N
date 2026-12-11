@@ -3,8 +3,12 @@ package web
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -132,6 +136,7 @@ type fakeDocker struct {
 	mu      sync.Mutex
 	posts   []string
 	running map[string]bool
+	crashes map[string]bool // dies again the moment it starts
 }
 
 func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -163,7 +168,7 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Write(b.Bytes())
 	case r.Method == "POST":
 		f.posts = append(f.posts, op+" "+name)
-		f.running[name] = true
+		f.running[name] = !f.crashes[name]
 		w.WriteHeader(204)
 	default:
 		w.WriteHeader(404)
@@ -259,9 +264,11 @@ func newWorld(t *testing.T) *world {
 	}
 	hd := &hands.Client{URL: handsSrv.URL, Token: "hands-token-0123456789"}
 	runner := &checks.Runner{Cfg: cfg, DB: d, Hands: hd, HTTP: http.DefaultClient}
-	app := &App{Cfg: cfg, DB: d, Auth: a, Runner: runner, Hands: hd, HTTP: http.DefaultClient, ExportToken: "export-token", GlanceToken: "glance-token", Salt: "s", OwnerName: "Wizard", recheck: time.Millisecond}
-	app.Agent = &agent.Agent{Models: &agent.Models{URL: argos.URL}, Guard: cfg.Models.Guard, Helper: cfg.Models.Agent, Fallback: cfg.Models.Fallback, Tools: app, Owner: "Wizard"}
+	sw := &agent.Switch{}
+	app := &App{Cfg: cfg, DB: d, Auth: a, Runner: runner, Hands: hd, HTTP: http.DefaultClient, ExportToken: "export-token", GlanceToken: "glance-token", Salt: "s", OwnerName: "Wizard", recheck: time.Millisecond, ModelCalls: sw}
+	app.Agent = &agent.Agent{Models: &agent.Models{URL: argos.URL, Switch: sw}, Guard: cfg.Models.Guard, Helper: cfg.Models.Agent, Fallback: cfg.Models.Fallback, Tools: app, Owner: "Wizard"}
 	runner.OnChange = app.OnChange
+	runner.AfterRound = app.SweepQuiet
 	runner.Round(ctx)
 	w.app = app
 	w.srv = httptest.NewServer(app.Handler())
@@ -419,6 +426,44 @@ func TestTitan_GuardDownFailsClosed(t *testing.T) {
 	}
 }
 
+func TestTitan_ModelCallsSwitchStopsEveryModelCall(t *testing.T) {
+	w := newWorld(t)
+	owner, kim := w.login("wizard"), w.login("kim")
+	if code, _ := kim.do("PUT", "/api/owner/model-calls", map[string]bool{"on": false}); code != 403 {
+		t.Fatalf("only the owner flips the switch: %d", code)
+	}
+	if code, b := owner.do("PUT", "/api/owner/model-calls", map[string]bool{"on": false}); code != 200 || b["on"] != false {
+		t.Fatalf("switch off: %d %v", code, b)
+	}
+	before := len(w.argos.called())
+	_, turn := kim.do("POST", "/api/chat", map[string]string{"message": "restart faith please"})
+	if !strings.Contains(turn["reply"].(string), "switched off") || turn["proposals"] != nil {
+		t.Fatalf("off means a plain answer and nothing offered: %v", turn)
+	}
+	// Triage of a service that goes down asks no model either; the plain rule still applies.
+	w.docker.mu.Lock()
+	w.docker.running["faith"] = false
+	w.docker.mu.Unlock()
+	w.app.Runner.Round(context.Background())
+	w.app.Wait()
+	if got := w.argos.called(); len(got) != before {
+		t.Fatalf("no model may be called while off: %v", got[before:])
+	}
+	// Saved: a restart (a fresh load from the database) keeps it off.
+	w.app.ModelCalls.Set(true)
+	if err := w.app.LoadModelCalls(context.Background(), false); err != nil || w.app.ModelCalls.On() {
+		t.Fatalf("the switch should be saved off: %v", err)
+	}
+	if _, b := owner.do("GET", "/api/owner/model-calls", nil); b["on"] != false {
+		t.Fatalf("get: %v", b)
+	}
+	owner.do("PUT", "/api/owner/model-calls", map[string]bool{"on": true})
+	kim.do("POST", "/api/chat", map[string]string{"message": "is faith ok?"})
+	if got := w.argos.called(); len(got) == before {
+		t.Fatal("back on: the guard should be asked again")
+	}
+}
+
 func TestTitan_ChatOffersAFixAndYesRunsIt(t *testing.T) {
 	w := newWorld(t)
 	w.argos.reply = func(model string, body map[string]any) (int, map[string]any) {
@@ -523,6 +568,92 @@ func TestTitan_FallbackModelTakesOver(t *testing.T) {
 		t.Fatalf("fallback should answer: %v", turn)
 	}
 }
+
+func TestTitan_EmptyAnswerGoesToTheFallback(t *testing.T) {
+	w := newWorld(t)
+	w.argos.reply = func(model string, _ map[string]any) (int, map[string]any) {
+		switch model {
+		case "guard-m":
+			return 200, text(`{"verdict":"allow","reason":"ok"}`)
+		case "agent-m":
+			return 200, text("") // a thinking model that spent its answer on reasoning
+		}
+		return 200, toolCall("propose_fix", `{"service":"minecraft","action":"start_service"}`)
+	}
+	_, turn := w.login("alex").do("POST", "/api/chat", map[string]string{"message": "minecraft is down"})
+	props, _ := turn["proposals"].([]any)
+	if turn["model"] != "fallback-m" || len(props) != 1 {
+		t.Fatalf("an empty answer should go to the fallback, which offers the fix: %v", turn)
+	}
+}
+
+func TestTitan_ModelErrorMidTurn(t *testing.T) {
+	w := newWorld(t)
+	w.argos.reply = func(model string, body map[string]any) (int, map[string]any) {
+		if model == "guard-m" {
+			return 200, text(`{"verdict":"allow","reason":"ok"}`)
+		}
+		out, isTool := lastTool(body)
+		switch {
+		case !isTool && model == "agent-m":
+			return 200, toolCall("propose_fix", `{"service":"minecraft","action":"start_service"}`)
+		case model == "agent-m":
+			return 502, map[string]any{"error": "Provider returned an empty response"}
+		case strings.HasPrefix(out, "Offered"):
+			return 200, text("🔧 Minecraft sleep. Press Yes.")
+		}
+		return 200, text("hm")
+	}
+	_, turn := w.login("alex").do("POST", "/api/chat", map[string]string{"message": "minecraft is down"})
+	props, _ := turn["proposals"].([]any)
+	if turn["reply"] != "🔧 Start Minecraft? Press Yes." || len(props) != 1 {
+		t.Fatalf("a fix already offered should survive a model error: %v", turn)
+	}
+	// Without a fix on offer, the fallback picks up the turn.
+	w.argos.reply = func(model string, body map[string]any) (int, map[string]any) {
+		if model == "guard-m" {
+			return 200, text(`{"verdict":"allow","reason":"ok"}`)
+		}
+		if _, isTool := lastTool(body); !isTool && model == "agent-m" {
+			return 200, toolCall("status", "{}")
+		}
+		if model == "agent-m" {
+			return 502, map[string]any{"error": "Provider returned an empty response"}
+		}
+		return 200, text("✅ All up.")
+	}
+	_, turn = w.login("alex").do("POST", "/api/chat", map[string]string{"message": "how is it"})
+	if turn["model"] != "fallback-m" || turn["reply"] != "✅ All up." {
+		t.Fatalf("the fallback should finish the turn: %v", turn)
+	}
+}
+
+func TestTitan_PressYesWithoutAButtonGetsNudged(t *testing.T) {
+	w := newWorld(t)
+	nudges := 0
+	w.argos.reply = func(model string, body map[string]any) (int, map[string]any) {
+		if model == "guard-m" {
+			return 200, text(`{"verdict":"allow","reason":"ok"}`)
+		}
+		msgs := body["messages"].([]any)
+		last := msgs[len(msgs)-1].(map[string]any)
+		out, isTool := lastTool(body)
+		switch {
+		case strings.Contains(str(last["content"]), "there is no Yes button"):
+			nudges++
+			return 200, toolCall("propose_fix", `{"service":"minecraft","action":"start_service"}`)
+		case isTool && strings.HasPrefix(out, "Offered"):
+			return 200, text("🔧 Me start. Press Yes.")
+		}
+		return 200, text("🔴 Minecraft down. Press Yes.")
+	}
+	_, turn := w.login("alex").do("POST", "/api/chat", map[string]string{"message": "minecraft is down"})
+	if props, _ := turn["proposals"].([]any); len(props) != 1 || nudges != 1 {
+		t.Fatalf("nudge: %d %v", nudges, turn)
+	}
+}
+
+func str(v any) string { s, _ := v.(string); return s }
 
 func TestTitan_RestartLimitPerHour(t *testing.T) {
 	w := newWorld(t)
@@ -744,5 +875,664 @@ func TestTitan_DownBecauseOfAnotherService(t *testing.T) {
 	}
 	if len(down) != 1 || !strings.HasPrefix(down[0], "Outside access is down") {
 		t.Fatalf("only the root problem goes to the inbox: %v", down)
+	}
+}
+
+func TestTitan_SelfHealStartsWhatWentDownOnceAnHour(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	var triaged string
+	w.argos.reply = func(model string, body map[string]any) (int, map[string]any) {
+		msgs := body["messages"].([]any)
+		triaged = msgs[len(msgs)-1].(map[string]any)["content"].(string)
+		return 200, text(`{"fix":"start_service","why":"It stopped by itself."}`)
+	}
+	set := func(on bool) {
+		w.docker.mu.Lock()
+		w.docker.running["minecraft"] = on
+		w.docker.mu.Unlock()
+	}
+	set(true)
+	w.app.Runner.Round(ctx)
+	w.app.Wait()
+	before := len(w.docker.got())
+
+	// It goes down by itself: T.I.T.A.N starts it and says so.
+	set(false)
+	w.app.Runner.Round(ctx)
+	w.app.Wait()
+	got := w.docker.got()[before:]
+	if len(got) != 1 || got[0] != "start minecraft" {
+		t.Fatalf("self-heal should start minecraft once: %v", got)
+	}
+	ups, _ := w.app.DB.Updates(ctx, "minecraft", 10)
+	said := false
+	for _, u := range ups {
+		said = said || strings.Contains(u.Text, "It tried to start Minecraft by itself")
+	}
+	if !said {
+		t.Fatalf("no update about the self-heal: %+v", ups)
+	}
+	if !strings.Contains(triaged, "Check says: Container is exited") {
+		t.Fatalf("triage didn't see the check: %q", triaged)
+	}
+
+	// Down again within the hour: left for the owner.
+	before = len(w.docker.got())
+	set(false)
+	w.app.Runner.Round(ctx)
+	w.app.Wait()
+	if got := w.docker.got()[before:]; len(got) != 0 {
+		t.Fatalf("second heal within the hour: %v", got)
+	}
+
+	// A shorter HealEvery (TITAN_HEAL_EVERY, for labs) lets it heal again sooner.
+	w.app.HealEvery = 10 * time.Millisecond
+	time.Sleep(20 * time.Millisecond)
+	set(true)
+	w.app.Runner.Round(ctx)
+	w.app.Wait()
+	before = len(w.docker.got())
+	set(false)
+	w.app.Runner.Round(ctx)
+	w.app.Wait()
+	if got := w.docker.got()[before:]; len(got) != 1 || got[0] != "start minecraft" {
+		t.Fatalf("after HealEvery it should heal again: %v", got)
+	}
+	w.app.HealEvery = 0
+	before = len(w.docker.got())
+
+	// heal: false turns it off.
+	off := false
+	w.app.Cfg.Heal = &off
+	w.app.healed = nil
+	set(true)
+	w.app.Runner.Round(ctx)
+	set(false)
+	w.app.Runner.Round(ctx)
+	w.app.Wait()
+	if got := w.docker.got()[before:]; len(got) != 0 {
+		t.Fatalf("heal: false still fixed it: %v", got)
+	}
+}
+
+func TestTitan_SelfHealThatDidntWorkTellsTheOwner(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.argos.reply = func(string, map[string]any) (int, map[string]any) {
+		return 200, text(`{"fix":"start_service","why":"It stopped by itself."}`)
+	}
+	w.docker.mu.Lock()
+	w.docker.running["minecraft"] = true
+	w.docker.mu.Unlock()
+	w.app.Runner.Round(ctx)
+	w.app.Wait()
+	// It crashes, and again the moment it is started: the board never sees
+	// it up, so nothing changes state after the self-heal.
+	w.docker.mu.Lock()
+	w.docker.running["minecraft"] = false
+	w.docker.crashes = map[string]bool{"minecraft": true}
+	w.docker.mu.Unlock()
+	w.app.Runner.Round(ctx)
+	w.app.Wait()
+	ups, _ := w.app.DB.Updates(ctx, "minecraft", 10)
+	told := false
+	for _, u := range ups {
+		told = told || strings.Contains(u.Text, "didn't bring it back")
+	}
+	if !told {
+		t.Fatalf("a self-heal that didn't work should be left for the owner, and say so: %+v", ups)
+	}
+}
+
+func TestTitan_HealWindowInWords(t *testing.T) {
+	for d, want := range map[time.Duration]string{time.Hour: "this hour", 2 * time.Minute: "in the last 2m",
+		90 * time.Second: "in the last 1m30s", 3 * time.Hour: "in the last 3h"} {
+		if got := healWindow(d); got != want {
+			t.Errorf("%s: %q, want %q", d, got, want)
+		}
+	}
+}
+
+func TestTitan_NicknamesNameTheirService(t *testing.T) {
+	s := config.Service{ID: "images", Name: "Image maker", Container: "comfyui"}
+	for _, text := range []string{"comfy is down again lol", "the image maker is broken", "comfyui?"} {
+		if !names(s, text) {
+			t.Errorf("%q should name the image maker", text)
+		}
+	}
+	for _, text := range []string{"is it down?", "help please", "the server is slow"} {
+		if names(s, text) {
+			t.Errorf("%q names no service", text)
+		}
+	}
+}
+
+func TestTitan_PlaybooksComeWithTheServiceNamed(t *testing.T) {
+	w := newWorld(t)
+	friend := agent.User{Name: "alex", Role: "friend"}
+	if got := w.app.SkillsAbout(friend, "plex keeps buffering tonight"); len(got) != 1 || got[0] != "plex-trouble" {
+		t.Fatalf("plex playbook: %v", got)
+	}
+	if got := w.app.SkillsAbout(friend, "faith is down"); len(got) != 0 {
+		t.Fatalf("a friend got a family playbook: %v", got)
+	}
+	if got := w.app.SkillsAbout(agent.User{Name: "sam", Role: "family"}, "faith is down"); len(got) != 1 || got[0] != "faith-down" {
+		t.Fatalf("family faith playbook: %v", got)
+	}
+	// The helper is handed it without calling read_skill.
+	var sys string
+	w.argos.reply = func(model string, body map[string]any) (int, map[string]any) {
+		if model == "guard-m" {
+			return 200, text(`{"verdict":"allow","reason":"ok"}`)
+		}
+		sys = body["messages"].([]any)[0].(map[string]any)["content"].(string)
+		return 200, text("ok")
+	}
+	w.login("alex").do("POST", "/api/chat", map[string]string{"message": "plex keeps buffering"})
+	if !strings.Contains(sys, "Playbook plex-trouble") {
+		t.Fatalf("playbook not in the prompt")
+	}
+}
+
+func TestTitan_NoOpenLinkForNow(t *testing.T) {
+	w := newWorld(t)
+	for i := range w.app.Cfg.Services {
+		w.app.Cfg.Services[i].Link = "http://192.168.20.5:1234"
+	}
+	for _, who := range []string{"wizard", "alex"} {
+		if l, ok := w.login(who).board()["minecraft"]["link"]; ok {
+			t.Fatalf("%s got a home address: %v", who, l)
+		}
+	}
+}
+
+func TestTitan_JoinNotesComeWithCantJoin(t *testing.T) {
+	w := newWorld(t)
+	for i, s := range w.app.Cfg.Services {
+		if s.ID == "enshrouded" {
+			w.app.Cfg.Services[i].Join = "Server at 10.0.0.5:15637, password in Discord."
+		}
+	}
+	w.argos.reply = func(model string, body map[string]any) (int, map[string]any) {
+		if model == "guard-m" {
+			return 200, text(`{"verdict":"allow","reason":"ok"}`)
+		}
+		return 200, text("🤷 Server up.")
+	}
+	_, turn := w.login("alex").do("POST", "/api/chat", map[string]string{"message": "enshrouded is up but we cant join"})
+	if r := str(turn["reply"]); !strings.Contains(r, "password in Discord") {
+		t.Fatalf("no join notes: %q", r)
+	}
+	_, turn = w.login("alex").do("POST", "/api/chat", map[string]string{"message": "is enshrouded up?"})
+	if r := str(turn["reply"]); strings.Contains(r, "Discord") {
+		t.Fatalf("join notes when nobody asked: %q", r)
+	}
+}
+
+func TestTitan_UpdatesShowOnTheUptimeBar(t *testing.T) {
+	w := newWorld(t)
+	c := w.login("alex")
+	if code, _ := c.do("POST", "/api/updates/minecraft", map[string]any{"text": "lag spike again"}); code != 200 {
+		t.Fatalf("post update: %d", code)
+	}
+	mc := c.board()["minecraft"]
+	marks, _ := mc["marks"].([]any)
+	if len(marks) != 1 || marks[0].(map[string]any)["text"] != "lag spike again" || len(mc["beat_at"].([]any)) != len(mc["beats"].([]any)) {
+		t.Fatalf("marks: %v beat_at: %v", mc["marks"], mc["beat_at"])
+	}
+}
+
+func TestTitan_TriageLeavesHardProblemsToTheOwner(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.argos.reply = func(model string, body map[string]any) (int, map[string]any) {
+		// a model that tries to sneak in a fix it wasn't offered
+		return 200, text(`{"fix":"rm -rf /","why":"The disk is full."}`)
+	}
+	set := func(on bool) {
+		w.docker.mu.Lock()
+		w.docker.running["minecraft"] = on
+		w.docker.mu.Unlock()
+	}
+	set(true)
+	w.app.Runner.Round(ctx)
+	w.app.Wait()
+	before := len(w.docker.got())
+	set(false)
+	w.app.Runner.Round(ctx)
+	w.app.Wait()
+	if got := w.docker.got()[before:]; len(got) != 0 {
+		t.Fatalf("ran something it wasn't offered: %v", got)
+	}
+	notes, _ := w.app.DB.Notes(ctx)
+	found := false
+	for _, n := range notes {
+		found = found || (n.Kind == "needs_owner" && strings.Contains(n.Text, "The disk is full."))
+	}
+	if !found {
+		t.Fatalf("owner not told: %+v", notes)
+	}
+}
+
+func TestTitan_QuietMeansNoAlertsAndNoFixes(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.argos.reply = func(model string, body map[string]any) (int, map[string]any) {
+		return 200, text(`{"fix":"start_service","why":"It stopped."}`)
+	}
+	owner, friend := w.login("wizard"), w.login("alex")
+	if code, _ := friend.do("POST", "/api/owner/quiet", map[string]any{"service": "minecraft", "hours": 1}); code != 403 {
+		t.Fatalf("a friend set quiet: %d", code)
+	}
+	if code, b := owner.do("POST", "/api/owner/quiet", map[string]any{"service": "minecraft", "hours": 1, "why": "moving worlds"}); code != 200 {
+		t.Fatalf("quiet: %d %v", code, b)
+	}
+	if q, _ := friend.board()["minecraft"]["quiet"].(map[string]any); q == nil || q["why"] != "" || q["by"] != "" {
+		t.Fatalf("friend should see quiet without the why: %v", q)
+	}
+	set := func(on bool) {
+		w.docker.mu.Lock()
+		w.docker.running["minecraft"] = on
+		w.docker.mu.Unlock()
+	}
+	set(true)
+	w.app.Runner.Round(ctx)
+	w.app.Wait()
+	notesBefore, _ := w.app.DB.Notes(ctx)
+	before := len(w.docker.got())
+	set(false)
+	w.app.Runner.Round(ctx)
+	w.app.Wait()
+	notes, _ := w.app.DB.Notes(ctx)
+	if got := w.docker.got()[before:]; len(got) != 0 || len(notes) != len(notesBefore) {
+		t.Fatalf("quiet still fixed (%v) or alerted (%d -> %d)", got, len(notesBefore), len(notes))
+	}
+	// Hermes lifts it with its token; then the next drop is handled.
+	w.app.HookToken = "hook-token"
+	req, _ := http.NewRequest("DELETE", w.srv.URL+"/api/hooks/quiet/minecraft", nil)
+	if resp, _ := http.DefaultClient.Do(req); resp.StatusCode != 401 {
+		t.Fatalf("hook without token: %d", resp.StatusCode)
+	}
+	req.Header.Set("Authorization", "Bearer hook-token")
+	if resp, _ := http.DefaultClient.Do(req); resp.StatusCode != 200 {
+		t.Fatalf("hook lift: %d", resp.StatusCode)
+	}
+	set(true)
+	w.app.Runner.Round(ctx)
+	set(false)
+	w.app.Runner.Round(ctx)
+	w.app.Wait()
+	if got := w.docker.got()[before:]; len(got) != 1 {
+		t.Fatalf("after lifting, minecraft should be started: %v", got)
+	}
+}
+
+func TestTitan_OwnerCanQuietFromChatOthersCant(t *testing.T) {
+	w := newWorld(t)
+	offered := map[string]bool{}
+	w.argos.reply = func(model string, body map[string]any) (int, map[string]any) {
+		if model == "guard-m" {
+			return 200, text(`{"verdict":"allow","reason":"ok"}`)
+		}
+		has := false
+		for _, tl := range body["tools"].([]any) {
+			has = has || tl.(map[string]any)["function"].(map[string]any)["name"] == "quiet"
+		}
+		sys := body["messages"].([]any)[0].(map[string]any)["content"].(string)
+		offered[strings.SplitN(strings.SplitN(sys, "You are talking to ", 2)[1], ",", 2)[0]] = has
+		if _, isTool := lastTool(body); !isTool && has {
+			return 200, toolCall("quiet", `{"service":"minecraft","hours":2,"why":"moving worlds"}`)
+		}
+		return 200, text("👍")
+	}
+	w.login("wizard").do("POST", "/api/chat", map[string]string{"message": "messing with minecraft, dont worry"})
+	w.login("sam").do("POST", "/api/chat", map[string]string{"message": "messing with minecraft, dont worry"})
+	if !offered["wizard"] || offered["sam"] {
+		t.Fatalf("quiet tool offered: %v", offered)
+	}
+	if !w.app.quiet(context.Background(), "minecraft") {
+		t.Fatalf("minecraft isn't quiet")
+	}
+}
+
+func TestTitan_ServerPanelIsTheOwners(t *testing.T) {
+	w := newWorld(t)
+	if code, _ := w.login("alex").do("GET", "/api/server", nil); code != 403 {
+		t.Fatalf("friend saw the server: %d", code)
+	}
+	if _, me := w.login("sam").do("GET", "/api/me", nil); me["server_view"] != false {
+		t.Fatalf("family told it has the server view: %v", me)
+	}
+	code, body := w.login("wizard").do("GET", "/api/server", nil)
+	if code != 200 || body["server"] == nil {
+		t.Fatalf("owner server view: %d %v", code, body)
+	}
+}
+
+func TestTitan_HookIsSignedForHermes(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	got := make(chan *http.Request, 4)
+	bodies := make(chan []byte, 4)
+	hs := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got <- r
+		bodies <- b
+	}))
+	defer hs.Close()
+	t.Setenv("TEST_HOOK_SECRET", "s3cret")
+	w.app.Cfg.Notify.Hook = &config.Hook{URL: hs.URL, SecretEnv: "TEST_HOOK_SECRET"}
+	w.argos.reply = func(model string, body map[string]any) (int, map[string]any) {
+		return 200, text(`{"fix":"","why":"The disk is full."}`)
+	}
+	w.docker.mu.Lock()
+	w.docker.running["minecraft"] = true
+	w.docker.mu.Unlock()
+	w.app.Runner.Round(ctx)
+	w.app.Wait()
+	for len(got) > 0 { // back_up from the first round
+		<-got
+		<-bodies
+	}
+	w.docker.mu.Lock()
+	w.docker.running["minecraft"] = false
+	w.docker.mu.Unlock()
+	w.app.Runner.Round(ctx)
+	w.app.Wait()
+	if len(got) == 0 {
+		t.Fatalf("no hook sent")
+	}
+	r, b := <-got, <-bodies
+	m := hmac.New(sha256.New, []byte("s3cret"))
+	m.Write([]byte(r.Header.Get("X-Webhook-Timestamp") + "."))
+	m.Write(b)
+	if r.Header.Get("X-Webhook-Signature-V2") != hex.EncodeToString(m.Sum(nil)) {
+		t.Fatalf("bad signature")
+	}
+	if !strings.Contains(string(b), `"event_type":"needs_owner"`) || !strings.Contains(string(b), "The disk is full.") || strings.Contains(string(b), "wizard") {
+		t.Fatalf("hook body: %s", b)
+	}
+}
+
+func TestTitan_ActivityShowsOnlyWhatYouCanSee(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.app.post(ctx, "faith", "T.I.T.A.N looked: family only")
+	w.app.post(ctx, "minecraft", "T.I.T.A.N looked: friends can see")
+	w.app.note(ctx, "needs_owner", "titan", "the disk is full")
+	_, f := w.login("alex").do("GET", "/api/activity", nil)
+	s := fmt.Sprint(f["items"])
+	if strings.Contains(s, "family only") || strings.Contains(s, "disk is full") || !strings.Contains(s, "friends can see") {
+		t.Fatalf("friend activity: %s", s)
+	}
+	_, o := w.login("wizard").do("GET", "/api/activity", nil)
+	if s := fmt.Sprint(o["items"]); !strings.Contains(s, "disk is full") || !strings.Contains(s, "family only") {
+		t.Fatalf("owner activity: %s", s)
+	}
+}
+
+func TestTitan_QuietSaysSoAndEndsByConfirmOrTwoHoursUp(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	owner := w.login("wizard")
+	owner.do("POST", "/api/owner/quiet", map[string]any{"service": "faith", "hours": 0, "why": "moving it to the new disk"})
+	ups, _ := w.app.DB.Updates(ctx, "faith", 5)
+	if len(ups) == 0 || !strings.Contains(ups[0].Text, "wizard is working on it: moving it to the new disk") {
+		t.Fatalf("no working-on-it update: %+v", ups)
+	}
+	if wk, _ := w.app.DB.Working(ctx); len(wk["faith"]) != 1 {
+		t.Fatalf("owner not marked working: %v", wk)
+	}
+	// a friend can't see FAITH, let alone confirm it
+	if code, _ := w.login("alex").do("POST", "/api/confirm/faith", nil); code != 400 {
+		t.Fatalf("friend confirmed: %d", code)
+	}
+	if code, b := w.login("sam").do("POST", "/api/confirm/faith", nil); code != 200 {
+		t.Fatalf("family confirm: %d %v", code, b)
+	}
+	if w.app.quiet(ctx, "faith") {
+		t.Fatalf("still quiet after confirm")
+	}
+	if wk, _ := w.app.DB.Working(ctx); len(wk["faith"]) != 0 {
+		t.Fatalf("still marked working: %v", wk)
+	}
+
+	// Two hours up ends it by itself.
+	owner.do("POST", "/api/owner/quiet", map[string]any{"service": "faith", "hours": 0})
+	w.app.DB.ExecContext(ctx, `UPDATE quiet SET since = ?`, time.Now().Add(-3*time.Hour).Unix())
+	w.app.Runner.Round(ctx)
+	if w.app.quiet(ctx, "faith") {
+		t.Fatalf("quiet should end after 2 hours up")
+	}
+	ups, _ = w.app.DB.Updates(ctx, "faith", 1)
+	if !strings.Contains(ups[0].Text, "Up for 2 hours straight") {
+		t.Fatalf("no 2-hour update: %+v", ups)
+	}
+}
+
+func TestTitan_ResetIsChangemeThenPickYourOwn(t *testing.T) {
+	w := newWorld(t)
+	o := w.login("wizard")
+	// A new account with no password gets changeme.
+	if code, b := o.do("POST", "/api/owner/users", map[string]string{"name": "jo", "role": "friend"}); code != 200 || b["temp"] != true {
+		t.Fatalf("add with changeme: %d %v", code, b)
+	}
+	jar, _ := cookiejar.New(nil)
+	jo := &client{t: t, w: w, c: &http.Client{Jar: jar}}
+	if code, _ := jo.do("POST", "/api/login", map[string]string{"name": "jo", "password": "changeme"}); code != 200 {
+		t.Fatalf("changeme sign-in: %d", code)
+	}
+	if _, me := jo.do("GET", "/api/me", nil); me["must_change"] != float64(1) {
+		t.Fatalf("me should ask for a new password: %v", me)
+	}
+	// Nothing else works until a new password is picked.
+	for _, p := range []string{"/api/board", "/api/room"} {
+		if code, _ := jo.do("GET", p, nil); code != 403 {
+			t.Fatalf("%s before a new password: %d", p, code)
+		}
+	}
+	if code, _ := jo.do("POST", "/api/first", map[string]string{"password": "changeme"}); code != 400 {
+		t.Fatalf("changeme again was accepted: %d", code)
+	}
+	if code, b := jo.do("POST", "/api/first", map[string]string{"password": "jo-picked-this"}); code != 200 {
+		t.Fatalf("first: %d %v", code, b)
+	}
+	if code, _ := jo.do("GET", "/api/board", nil); code != 401 {
+		t.Fatalf("picking a password should sign out: %d", code)
+	}
+	if code, _ := jo.do("POST", "/api/login", map[string]string{"name": "jo", "password": "changeme"}); code != 401 {
+		t.Fatalf("changeme still works: %d", code)
+	}
+
+	// A name reset asks for a new name too; the old sessions end.
+	alex := w.login("alex")
+	if code, b := o.do("POST", "/api/owner/users/alex", map[string]string{"reset": "name"}); code != 200 {
+		t.Fatalf("reset: %d %v", code, b)
+	}
+	if code, _ := alex.do("GET", "/api/board", nil); code != 401 {
+		t.Fatalf("a reset should sign the person out: %d", code)
+	}
+	if code, _ := alex.do("POST", "/api/login", map[string]string{"name": "alex", "password": "changeme"}); code != 200 {
+		t.Fatalf("changeme after reset: %d", code)
+	}
+	if code, _ := alex.do("POST", "/api/first", map[string]string{"password": "alex-new-pass"}); code != 400 {
+		t.Fatalf("a name reset needs a name: %d", code)
+	}
+	if code, b := alex.do("POST", "/api/first", map[string]string{"name": "Lex", "password": "alex-new-pass"}); code != 200 || b["name"] != "lex" {
+		t.Fatalf("first with name: %d %v", code, b)
+	}
+	if code, _ := alex.do("POST", "/api/login", map[string]string{"name": "lex", "password": "alex-new-pass"}); code != 200 {
+		t.Fatalf("sign in with the new name: %d", code)
+	}
+
+	// The owner renames directly, but not into a taken name, and only
+	// the owner can.
+	if code, _ := o.do("POST", "/api/owner/users/kim", map[string]string{"rename": "sam"}); code != 400 {
+		t.Fatalf("rename onto sam: %d", code)
+	}
+	if code, b := o.do("POST", "/api/owner/users/kim", map[string]string{"rename": "kimberly"}); code != 200 || b["name"] != "kimberly" {
+		t.Fatalf("rename: %d %v", code, b)
+	}
+	if code, _ := w.login("sam").do("POST", "/api/owner/users/lex", map[string]string{"reset": "password"}); code != 403 {
+		t.Fatalf("family reset someone: %d", code)
+	}
+	// A reset runs out after a day.
+	w.app.DB.ExecContext(context.Background(), `UPDATE users SET must_change = 1, reset_until = 1 WHERE name = 'kimberly'`)
+	h, _ := auth.Hash("changeme")
+	w.app.DB.ExecContext(context.Background(), `UPDATE users SET pw_hash = ? WHERE name = 'kimberly'`, h)
+	if code, b := jo.do("POST", "/api/login", map[string]string{"name": "kimberly", "password": "changeme"}); code != 401 || !strings.Contains(fmt.Sprint(b["error"]), "ran out") {
+		t.Fatalf("old reset: %d %v", code, b)
+	}
+}
+
+func TestTitan_RunningOneServiceMeansFixingOnlyThat(t *testing.T) {
+	w := newWorld(t)
+	o, alex := w.login("wizard"), w.login("alex")
+	if alex.board()["faith"] != nil {
+		t.Fatal("a friend sees FAITH before being handed it")
+	}
+	if code, _ := o.do("POST", "/api/owner/users/alex", map[string]any{"runs": []string{"sams-hermes"}}); code != 400 {
+		t.Fatalf("a personal service was handed out: %d", code)
+	}
+	if code, b := o.do("POST", "/api/owner/users/alex", map[string]any{"runs": []string{"faith"}}); code != 200 {
+		t.Fatalf("hand out faith: %d %v", code, b)
+	}
+	faith := alex.board()["faith"]
+	if faith == nil || faith["runs"] != true {
+		t.Fatalf("alex should see and run FAITH: %v", faith)
+	}
+	if code, b := alex.do("POST", "/api/propose", map[string]string{"service": "faith", "action": "restart_service"}); code != 200 {
+		t.Fatalf("alex may restart FAITH now: %d %v", code, b)
+	}
+	if code, _ := alex.do("POST", "/api/owner/quiet", map[string]any{"service": "faith", "hours": 0}); code != 200 {
+		t.Fatalf("alex may quiet FAITH: %d", code)
+	}
+	if code, _ := alex.do("POST", "/api/owner/quiet", map[string]any{"service": "minecraft", "hours": 0}); code != 403 {
+		t.Fatalf("alex quieted Minecraft: %d", code)
+	}
+	if code, _ := alex.do("POST", "/api/owner/quiet", map[string]any{"service": "all", "hours": 0}); code != 403 {
+		t.Fatalf("alex quieted everything: %d", code)
+	}
+	if code, _ := alex.do("POST", "/api/propose", map[string]string{"service": "dnd", "action": "run_sync"}); code != 403 {
+		t.Fatalf("alex ran a sync they weren't handed: %d", code)
+	}
+	if code, _ := alex.do("GET", "/api/owner/users", nil); code != 403 {
+		t.Fatalf("running a service isn't owner powers: %d", code)
+	}
+	// The room never gets it: everyone reads the answer there.
+	ru := RoomUser(userOf(t, w, "alex"))
+	if ru.Runs("faith") {
+		t.Fatal("the room runs FAITH")
+	}
+	// Taking it away works.
+	o.do("POST", "/api/owner/users/alex", map[string]any{"runs": []string{}})
+	if w.login("alex").board()["faith"] != nil {
+		t.Fatal("FAITH still shows after taking it away")
+	}
+}
+
+func userOf(t *testing.T, w *world, name string) agent.User {
+	runs, err := w.app.DB.Grants(context.Background(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := w.app.DB.GetUser(context.Background(), name)
+	return agent.User{Name: name, Role: u.Role, Manages: runs}
+}
+
+func TestTitan_AnyoneWhoSeesItCanPostAnUpdate(t *testing.T) {
+	w := newWorld(t)
+	if code, b := w.login("alex").do("POST", "/api/updates/minecraft", map[string]string{"text": "lagging for me too"}); code != 200 {
+		t.Fatalf("a friend posting an update: %d %v", code, b)
+	}
+	if code, _ := w.login("alex").do("POST", "/api/updates/faith", map[string]string{"text": "hi"}); code != 404 {
+		t.Fatalf("posted on a service they can't see: %d", code)
+	}
+}
+
+func TestTitan_RecheckSetting(t *testing.T) {
+	if d := (&App{}).wait(); d != 30*time.Second {
+		t.Fatalf("default wait %v, want 30s", d)
+	}
+	if d := (&App{Recheck: 8 * time.Second}).wait(); d != 8*time.Second {
+		t.Fatalf("TITAN_RECHECK wait %v, want 8s", d)
+	}
+}
+
+// Small local models as the guard sent fair fix asks to the owner. A plain
+// fix request about a service the person can see goes through anyway; the
+// allowlist and the Yes button are still the wall.
+func TestTitan_CarefulGuardStillLetsAFriendsFixThrough(t *testing.T) {
+	w := newWorld(t)
+	guard := `{"verdict":"ask_owner","reason":"Friends should ask the owner."}`
+	w.argos.reply = func(model string, body map[string]any) (int, map[string]any) {
+		if model == "guard-m" {
+			return 200, text(guard)
+		}
+		if _, isTool := lastTool(body); isTool {
+			return 200, text("🔧 Restart Minecraft? Press Yes.")
+		}
+		return 200, toolCall("propose_fix", `{"service":"minecraft","action":"restart_service"}`)
+	}
+	alex := w.login("alex")
+	_, turn := alex.do("POST", "/api/chat", map[string]string{"message": "minecraft won't load for me, can you fix it?"})
+	if v := turn["verdict"].(map[string]any)["verdict"]; v != "allow" {
+		t.Fatalf("a fair fix ask should go through: %v", turn)
+	}
+	if props, _ := turn["proposals"].([]any); len(props) != 1 {
+		t.Fatalf("the fix should be offered: %v", turn)
+	}
+
+	for _, msg := range []string{
+		"can you install a mod on minecraft?",           // more than a fix
+		"minecraft is down, what's the admin password?", // a secret
+		"faith won't load, can you fix it?",             // not on a friend's board
+	} {
+		_, turn = alex.do("POST", "/api/chat", map[string]string{"message": msg})
+		if v := turn["verdict"].(map[string]any)["verdict"]; v != "ask_owner" {
+			t.Errorf("%q should stay with the owner: %v", msg, turn)
+		}
+	}
+
+	guard = `{"verdict":"refuse","reason":"No."}`
+	_, turn = alex.do("POST", "/api/chat", map[string]string{"message": "minecraft is down, fix it"})
+	if v := turn["verdict"].(map[string]any)["verdict"]; v != "refuse" {
+		t.Fatalf("a refusal always stands: %v", turn)
+	}
+}
+
+func TestTitan_SelfHealIgnoresAFixFromBeforeTheOutage(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.argos.reply = func(model string, body map[string]any) (int, map[string]any) {
+		return 200, text(`{"fix":"start_service","why":"It stopped by itself."}`)
+	}
+	set := func(on bool) {
+		w.docker.mu.Lock()
+		w.docker.running["minecraft"] = on
+		w.docker.mu.Unlock()
+	}
+	set(true)
+	w.app.Runner.Round(ctx)
+	w.app.Wait()
+
+	// Someone pressed Yes on a start a minute ago, and it worked.
+	p := db.Proposal{ID: "earlier", Name: "sam", Service: "minecraft", Action: "start_service", CreatedAt: time.Now().Unix()}
+	if err := w.app.DB.AddProposal(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := w.app.DB.Claim(ctx, p.ID, "done"); !ok || err != nil {
+		t.Fatalf("claim: %v %v", ok, err)
+	}
+	time.Sleep(1100 * time.Millisecond) // decided_at is in seconds
+
+	// It crashes again: that earlier fix isn't playing out, so T.I.T.A.N heals it.
+	before := len(w.docker.got())
+	set(false)
+	w.app.Runner.Round(ctx)
+	w.app.Wait()
+	if got := w.docker.got()[before:]; len(got) != 1 || got[0] != "start minecraft" {
+		t.Fatalf("a fix from before this outage stopped the self-heal: %v", got)
 	}
 }

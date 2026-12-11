@@ -1,12 +1,16 @@
 # T.I.T.A.N
 
+**Timely Intelligence for Tasks, Answers, and Navigation**
+
+[![License: PolyForm Shield 1.0.0](https://img.shields.io/badge/license-PolyForm%20Shield%201.0.0-blue)](LICENSE)
+
 **Timely Intelligence for Tasks, Answers, and Navigation**: a status board and help desk for the people who use Wizard's homelab.
 
 It's like Uptime Kuma, but it shows more on each card. It also has a chat that can fix the common things itself. Examples: the game server is stopped, FAITH stopped answering, the DnD sync hasn't run in a day. Friends and family sign in, see the services meant for them with uptime, and ask for help. Before anything changes, the person presses Yes.
 
 ![Your chat with T.I.T.A.N and the shared #room on top, the uptime list below](docs/images/board-chat-room.png)
 
-The page has your own chat and a shared `#room` across the top third, with the list of services below. In the room, people talk to each other (swearing and slurs masked) and can ask T.I.T.A.N with `/agent`. Every service has an **Updates** popup that says who's working on it. See [docs/page.md](docs/page.md).
+The page has your own chat and a shared `#room` across the top third, with the list of services below. In the room, people talk to each other (swearing and slurs masked) and can ask T.I.T.A.N with `/titan`. Every service has an **Updates** popup that says who's working on it. See [docs/page.md](docs/page.md).
 
 ## How it stays safe
 
@@ -23,6 +27,7 @@ The page has your own chat and a shared `#room` across the top third, with the l
 - **Game servers in AMP:** Enshrouded shows "Ready, 2 of 16 players on". Friends can start or restart that one game, not the AMP container.
 - **Card info:** Plex streams (Tautulli), requests (Seerr), download queues (*arr), which AI model is loaded (Argos), or any number from a JSON URL.
 - **"Is my show coming?":** the chat follows a request through Seerr, Sonarr/Radarr, SABnzbd and Plex (`pipeline:` in `titan.yaml`). It says whether things are moving, idle or stuck, and where.
+- **Deep checks (Checkmk style):** Home Assistant (unavailable entities, cameras, updates), house air and motion, Plex (streams, converting, libraries) and the Hermes box (gateway, chat platforms, scheduled jobs). They can say "needs a look" (amber) as well as up and down. [docs/deep-checks.md](docs/deep-checks.md)
 - **Uptime from elsewhere:** besides its own checks (http, tcp, container, freshness, AMP), T.I.T.A.N can read an Uptime Kuma status page or Gatus (`kuma: {kind: gatus}`).
 - **Root causes:** when the Cloudflare tunnel is down, Plex's card says "Because Outside access is down", and only the tunnel goes to Wizard's inbox.
 
@@ -67,8 +72,23 @@ Open http://127.0.0.1:9910 and sign in as `wizard`, `sam` (family) or `alex` (fr
 - [docs/models.md](docs/models.md): picking the guard, helper and fallback in Argos (local or cloud)
 - [docs/actions.md](docs/actions.md): the fixes, AMP game servers, titan-hands' allowlist, and adding a service
 - [docs/connect.md](docs/connect.md): how it connects to the homelab, finding containers, labels
-- [docs/page.md](docs/page.md): the layout, caveman replies and Explain, the room and `/agent`, updates
+- [docs/hermes.md](docs/hermes.md): self-checks and fixes, quiet mode, and telling Hermes
+- [docs/skills.md](docs/skills.md): playbooks the helper reads, and adding your own
+- [docs/demo-unraid.md](docs/demo-unraid.md): a test on a copy of Wizard's Unraid with real models (`demo/unraid/run.sh`)
+- [docs/page.md](docs/page.md): the layout, caveman replies and Explain, the room and `/titan`, updates
 - [docs/cards.md](docs/cards.md): extra card info and "down because of something else"
-- [docs/overseer.md](docs/overseer.md): the event feed Overseer reads for training data
+- [docs/auto.md](docs/auto.md): the owners' A.U.T.O tab (Wizard's machines, looks, fixes with a Yes)
+- [docs/gateway.md](docs/gateway.md): the run gateway shared with A.U.T.O and Overseer (start, follow, stop runs with a key)
+- [docs/deep-checks.md](docs/deep-checks.md): Checkmk-style checks for Home Assistant, house air, Plex and the Hermes box ("needs a look")
+- [docs/overseer.md](docs/overseer.md): the event feed Overseer reads for training data, and `house_history` (looking back through Overseer)
 
-`go test ./...` runs the tests against fakes. MIT licensed.
+`go test ./...` runs the tests against fakes.
+
+## License
+
+T.I.T.A.N is source-available under the
+[PolyForm Shield License 1.0.0](LICENSE). You can read, run, change and share
+it for free, including at work. You can't sell it or offer it as a competing
+product or hosted service without permission: open an issue titled
+"License request" to ask. [docs/LICENSING.md](docs/LICENSING.md) explains it
+in plain English. Versions published before the switch stay under MIT.

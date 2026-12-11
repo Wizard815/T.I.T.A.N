@@ -28,7 +28,9 @@ import (
 	"github.com/wizard815/titan/internal/checks"
 	"github.com/wizard815/titan/internal/config"
 	"github.com/wizard815/titan/internal/db"
+	"github.com/wizard815/titan/internal/gateway"
 	"github.com/wizard815/titan/internal/hands"
+	"github.com/wizard815/titan/internal/skills"
 	"github.com/wizard815/titan/internal/web"
 )
 
@@ -165,24 +167,85 @@ func serve(cfgPath, dataPath string, d *db.DB, a *auth.Auth) error {
 	if hd.URL != "" && hd.Token == "" {
 		return fmt.Errorf("hands.url is set but %s is empty: set the same token in both containers", cfg.Hands.TokenEnv)
 	}
-	models := &agent.Models{URL: cfg.Argos.URL, HTTP: &http.Client{}, Timeout: cfg.Argos.Timeout.D()}
+	if len(cfg.Hands.Remotes) > 0 {
+		toks := map[string]string{}
+		for _, r := range cfg.Hands.Remotes {
+			toks[r.Name] = os.Getenv(r.TokenEnv)
+		}
+		rm, err := hands.NewRemotes(toks)
+		if err != nil {
+			return fmt.Errorf("%w (set it in %s)", err, "the env var named by token_env")
+		}
+		hd.Remotes = rm
+	}
+	modelCalls := &agent.Switch{} // the owner's "Model calls" switch
+	models := &agent.Models{URL: cfg.Argos.URL, HTTP: &http.Client{}, Timeout: cfg.Argos.Timeout.D(), Switch: modelCalls}
 	if cfg.Argos.APIKeyEnv != "" {
 		models.APIKey = os.Getenv(cfg.Argos.APIKeyEnv)
+	}
+	book, err := skills.Load(cfg.SkillsDir)
+	if err != nil {
+		return err
 	}
 	runner := &checks.Runner{Cfg: cfg, DB: d, Hands: hd, HTTP: hc}
 	app := &web.App{
 		Cfg: cfg, DB: d, Auth: a, Runner: runner, Hands: hd, HTTP: hc,
-		ExportToken: os.Getenv("TITAN_EXPORT_TOKEN"), GlanceToken: os.Getenv("TITAN_GLANCE_TOKEN"), Salt: s,
-		OwnerName: env("TITAN_OWNER_LABEL", "Wizard"), Secure: os.Getenv("TITAN_SECURE_COOKIE") == "1",
+		ExportToken: os.Getenv("TITAN_EXPORT_TOKEN"), HookToken: os.Getenv("TITAN_HOOK_TOKEN"), GlanceToken: os.Getenv("TITAN_GLANCE_TOKEN"), Salt: s,
+		Playbooks: book, OwnerName: env("TITAN_OWNER_LABEL", "Wizard"), Secure: os.Getenv("TITAN_SECURE_COOKIE") == "1",
+		ModelCalls: modelCalls,
+	}
+	if o := cfg.Overseer; o != nil {
+		if app.OverseerToken = os.Getenv(o.TokenEnv); app.OverseerToken == "" {
+			slog.Warn("overseer.url is set but its token is empty, so house_history is off: make one with `docker exec overseer /overseer token add titan lookup` and put it in " + o.TokenEnv)
+		}
+	}
+	if err := app.LoadModelCalls(ctx, strings.EqualFold(os.Getenv("TITAN_MODEL_CALLS"), "off")); err != nil {
+		return fmt.Errorf("model calls switch: %w", err)
+	}
+	if !modelCalls.On() {
+		slog.Warn("model calls are switched off (Owner → Model calls)")
+	}
+	if d, err := time.ParseDuration(os.Getenv("TITAN_RECHECK")); err == nil && d > 0 {
+		app.Recheck = d // a lab or demo running faster than real time
+	}
+	if d, err := time.ParseDuration(os.Getenv("TITAN_HEAL_EVERY")); err == nil && d > 0 {
+		app.HealEvery = d
 	}
 	app.Agent = &agent.Agent{Models: models, Guard: cfg.Models.Guard, Helper: cfg.Models.Agent, Fallback: cfg.Models.Fallback, Tools: app, Owner: app.OwnerName, Plain: cfg.Style == "plain"}
+	if rk := cfg.Models.Ranker; rk != nil && rk.Model != "" {
+		url := rk.URL
+		if url == "" {
+			url = "https://openrouter.ai/api/alpha/decisions"
+		}
+		app.Agent.Ranker = &agent.Ranker{URL: url, Model: rk.Model, APIKey: os.Getenv(rk.KeyEnv), HTTP: &http.Client{}, Switch: modelCalls}
+	}
+	// A.U.T.O section (owners only) and T.I.T.A.N's own run gateway.
+	if u := os.Getenv("TITAN_AUTO_URL"); u != "" {
+		app.Auto = &gateway.Client{BaseURL: u, Key: os.Getenv("TITAN_AUTO_KEY"), HTTP: &http.Client{Timeout: 30 * time.Second}}
+		if app.Auto.Key == "" {
+			slog.Warn("TITAN_AUTO_URL is set but TITAN_AUTO_KEY is empty, so the A.U.T.O section is off: set AUTO_GATEWAY_KEY_TITAN on A.U.T.O and the same value here")
+		}
+	}
+	keys, err := gateway.KeysFromEnv("TITAN")
+	if err != nil {
+		return fmt.Errorf("run gateway: %w", err)
+	}
+	roles, err := web.GatewayRoles(keys, os.Getenv)
+	if err != nil {
+		return fmt.Errorf("run gateway: %w", err)
+	}
+	app.Gateway = gateway.New(gateway.Options{App: "titan"}, keys, &web.GatewayBackend{A: app, Roles: roles})
+
 	runner.OnChange = app.OnChange
+	runner.OnWarn = app.OnWarn
+	runner.AfterRound = app.SweepQuiet
 	go runner.Run(ctx)
 
 	addr := env("TITAN_ADDR", ":8130")
 	srv := &http.Server{Addr: addr, Handler: app.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
+		app.Gateway.Shutdown()
 		sh, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		srv.Shutdown(sh)

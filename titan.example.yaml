@@ -11,14 +11,32 @@ models:
   guard: titan-guard        # reads every message first: allow, ask_owner or refuse
   agent: titan-agent        # the helper that answers and offers fixes
   fallback: titan-fallback  # used when either of the others fails
+  # Optional: a decisions model screens every message before the guard, in
+  # about 0.2 s. Clear cases are decided there; unsure ones go to the guard.
+  # respan/span-01-lite is free; baseten/joey-1 costs about $0.000004 a message.
+  # ranker: {model: respan/span-01-lite, key_env: OPENROUTER_API_KEY}
+
+# T.I.T.A.N starts or restarts a service that went down by itself (once an
+# hour at most per service), then checks it again. heal: false turns that
+# off everywhere; heal: false on a service turns it off for that one.
+# heal: true
 
 # titan-hands is the only thing that can change anything.
 hands:
   url: http://titan-hands:8111
   token_env: TITAN_HANDS_TOKEN
+  # titan-hands on other PCs (deploy/remote-hands). They dial home, so the
+  # other PC opens no port. A service there says host: pc2.
+  remotes: []
+  #  - {name: pc2, token_env: TITAN_HANDS_PC2_TOKEN}
 
 notify:
   ntfy_url: ""              # e.g. http://odysseus-ntfy-1/titan (your Odysseus ntfy) for a ping when something needs you
+  # Hermes hears about incidents (needs_owner, self_fix, back_up); see docs/hermes.md
+  # hook: {url: http://hermes:8644/webhooks/titan, secret_env: TITAN_HERMES_SECRET}
+
+# Who sees the server panel (CPU, memory, disks, GPUs): owner, family, friends or off.
+server_view: owner
 
 faith_url: http://192.168.20.5:8097   # "Ask FAITH" link for family (guess at the Unraid IP)
 
@@ -42,6 +60,15 @@ style: caveman              # short replies with an Explain button; or plain
 room:
   words: []                 # extra words to mask in #room (swears and slurs are built in)
 
+# Look back through Overseer (house_history): crashes, restarts, past incidents.
+# Overseer embeds its data once a night; T.I.T.A.N asks it to catch up first,
+# so today counts. Needs a lookup token: docker exec overseer /overseer token add titan lookup
+# overseer:
+#   url: http://overseer:8099
+#   token_env: TITAN_OVERSEER_TOKEN
+#   audience: owner           # or family; never friends' room
+#   catch_up_seconds: 15      # -1: search without catching up
+
 # "Is my show coming?" (read only). Leave out any stage you don't run.
 pipeline:
   audience: family
@@ -60,6 +87,8 @@ limits:
 # audience: who sees it (friends, family, owner). fix_by: who may ask for its
 # fixes (defaults to audience). person: only that account (and the owner).
 # actions: check_now, start_service, restart_service, run_sync, recent_problems.
+# link: an Open button, shown to the owner only (home addresses don't work
+# for anyone else).
 # Container names below are from Wizard's Unraid list (2026-11-27); every one
 # you allow fixes for must also be in TITAN_HANDS_CONTAINERS.
 services:
@@ -74,13 +103,18 @@ services:
     amp: Enshrouded01
     check: {amp: true}
     actions: [start_service, restart_service]
+    # shown to anyone who says they can't join; say where the password is
+    # rather than writing it here
+    join: "Server: Wizard's World. The password is pinned in Discord #games."
 
   - id: plex
     name: Plex
     group: Media
     audience: friends
     container: binhex-plexpass
-    check: {container: true}
+    # A deep check asks Plex itself: version, streams, how many convert,
+    # library sizes. Who is watching is never shown. (docs/deep-checks.md)
+    check: {plex: {url: http://binhex-plexpass:32400, token_env: PLEX_TOKEN, transcodes: {warn: 3}}}
     actions: [restart_service]
     fix_by: family
     depends_on: [tunnel]      # from outside, Plex is down whenever the tunnel is
@@ -141,6 +175,33 @@ services:
   #   check:
   #     freshness: {url: http://legendkeepermcp:9989/status, field: last_sync, max_age: 6h}
   #   actions: [run_sync]
+
+  # Deep checks (Checkmk style, docs/deep-checks.md). They can say
+  # "needs a look" (amber) as well as up and down. Tokens come from env vars.
+  - id: homeassistant
+    name: Home Assistant
+    group: Home
+    audience: family
+    check:
+      homeassistant:
+        url: http://homeassistant:8123
+        token_env: HA_TOKEN          # a long-lived token from your HA profile
+        cameras: {warn: 1, crit: 3}  # cameras unavailable
+        ignore: [sensor.shed_temp]   # entity ids or whole domains you don't care about
+
+  - id: house-air
+    name: House air
+    group: Home
+    audience: family
+    check: {house: {url: http://homeassistant:8123, token_env: HA_TOKEN}}  # CO2 warn 1000 ppm, PM2.5 warn 35
+
+  - id: hermes-box
+    name: Hermes box
+    group: Homelab
+    audience: owner
+    # key_env is Hermes's full API_SERVER_KEY (it has no read-only key).
+    # Leave it out and the card only says whether Hermes answers.
+    check: {hermes: {url: http://<hermes-box>:8642, key_env: HERMES_API_KEY}}
 
   - id: argos
     name: The AI (Argos)
