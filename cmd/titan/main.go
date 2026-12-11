@@ -190,7 +190,7 @@ func serve(cfgPath, dataPath string, d *db.DB, a *auth.Auth) error {
 	runner := &checks.Runner{Cfg: cfg, DB: d, Hands: hd, HTTP: hc}
 	app := &web.App{
 		Cfg: cfg, DB: d, Auth: a, Runner: runner, Hands: hd, HTTP: hc,
-		ExportToken: os.Getenv("TITAN_EXPORT_TOKEN"), HookToken: os.Getenv("TITAN_HOOK_TOKEN"), Salt: s,
+		ExportToken: os.Getenv("TITAN_EXPORT_TOKEN"), HookToken: os.Getenv("TITAN_HOOK_TOKEN"), GlanceToken: os.Getenv("TITAN_GLANCE_TOKEN"), Salt: s,
 		Playbooks: book, OwnerName: env("TITAN_OWNER_LABEL", "Wizard"), Secure: os.Getenv("TITAN_SECURE_COOKIE") == "1",
 		ModelCalls: modelCalls,
 	}
