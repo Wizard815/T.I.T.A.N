@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS results (
   detail TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS results_service_at ON results(service, at);
+CREATE INDEX IF NOT EXISTS results_service_at_ok ON results(service, at, ok); -- covering index for Uptime (2026-12-12)
 CREATE TABLE IF NOT EXISTS proposals (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
