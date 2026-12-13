@@ -308,3 +308,24 @@ func TestTitan_GatewayFixWaitsForTheCallersYes(t *testing.T) {
 	}
 	w.app.Wait()
 }
+
+// Callers name a service the way the board does ("Minecraft"); a name only
+// finds services the caller may see.
+func TestTitan_GatewayFindsServicesByName(t *testing.T) {
+	w := newWorld(t)
+	_, script := w.withGateway()
+	ctx := context.Background()
+	r, err := script.Start(ctx, gateway.Request{Op: "problems", Args: map[string]string{"service": "minecraft "}}, "")
+	if err != nil {
+		t.Fatalf("by name: %v", err)
+	}
+	until(t, script, r.ID, gateway.Completed)
+	if _, err := script.Start(ctx, gateway.Request{Op: "problems", Args: map[string]string{"service": "Minecraft"}}, ""); err != nil {
+		t.Fatalf("by board name: %v", err)
+	}
+	for _, name := range []string{"FAITH", "Sam's Hermes"} { // family and personal: a friend key gets nothing
+		if _, err := script.Start(ctx, gateway.Request{Op: "problems", Args: map[string]string{"service": name}}, ""); gwCode(err) != "bad_args" {
+			t.Fatalf("%s reached by name: %v", name, err)
+		}
+	}
+}

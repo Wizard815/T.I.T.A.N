@@ -57,6 +57,20 @@ func (b *GatewayBackend) Ops(c gateway.Caller) []gateway.Op {
 	return ops
 }
 
+// byName finds the one service this caller may see whose name is name (any case).
+func (b *GatewayBackend) byName(name string, u agent.User) (config.Service, bool) {
+	var hit []config.Service
+	for _, s := range b.A.Runner.Services() {
+		if strings.EqualFold(s.Name, strings.TrimSpace(name)) && b.A.sees(s, u) {
+			hit = append(hit, s)
+		}
+	}
+	if len(hit) != 1 {
+		return config.Service{}, false
+	}
+	return hit[0], true
+}
+
 func (b *GatewayBackend) Check(ctx context.Context, c gateway.Caller, req gateway.Request) error {
 	id := req.Args["service"]
 	if id == "" {
@@ -64,6 +78,12 @@ func (b *GatewayBackend) Check(ctx context.Context, c gateway.Caller, req gatewa
 	}
 	u := b.user(c)
 	s, ok := b.A.find(id)
+	if !ok { // callers know a service by its name on the board ("Plex"), not only its id
+		s, ok = b.byName(id, u)
+		if ok {
+			req.Args["service"] = s.ID
+		}
+	}
 	if !ok || !b.A.sees(s, u) {
 		return gateway.BadArgs("no service %s that %s may see", id, c.Name)
 	}
