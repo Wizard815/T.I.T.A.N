@@ -220,9 +220,20 @@ services:
     info:
       - argos: {url: http://argos:8080}   # which models are loaded (Argos's /running)
 
+  # The house's internet line, for the family: up when the internet answers.
+  # Look-only (no actions): the firewall itself is A.U.T.O's to watch, and
+  # its logs never show here (A.U.T.O docs/sophos.md).
+  - id: internet
+    name: Internet
+    group: Home
+    about: The house's internet line. If it's down, Wizard already knows.
+    audience: family
+    check: {tcp: "1.1.1.1:443"}
+
   - id: tunnel
     name: Outside access (Cloudflare tunnel)
     group: Homelab
     audience: owner
     container: Unraid-Cloudflared-Tunnel
     check: {container: true}
+    depends_on: [internet]

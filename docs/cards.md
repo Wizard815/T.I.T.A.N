@@ -41,6 +41,7 @@ A `depends_on` that names a missing service, or goes round in a circle, stops ti
 ## Other checks and uptime apps
 
 - `check: {tcp: "host:port"}` is up when the port accepts a connection. Use it for game ports and databases.
+- An **Internet** card for the family is a `tcp` check to something outside, like `1.1.1.1:443`, with no actions. Put `depends_on: [internet]` on the tunnel, so outside services say "Because Internet is down" instead of each raising its own alarm. The firewall (Sophos or any other) stays A.U.T.O's: its logs, devices and sign-ins never come to T.I.T.A.N.
 - `kuma:` can read Uptime Kuma (a published status page, `slug:`) or Gatus (`kind: gatus`, which reads `/api/v1/endpoints/statuses`). A service uses it with `check: {kuma: "Monitor name"}`. `import_all: true` shows the app's other monitors read only.
 
 ## The media pipeline

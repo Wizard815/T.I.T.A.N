@@ -86,6 +86,23 @@ DASH's T.I.T.A.N mod reads `GET /api/glance` with `Authorization: Bearer <TITAN_
 
 It sees what a family member sees in the room: no one's personal services, no actions, no chat. It's off (503) until `TITAN_GLANCE_TOKEN` is set. Use a different token from `TITAN_EXPORT_TOKEN`.
 
+## 7. Sign in with Authentik
+
+Behind the reverse proxy's Authentik gate, a person's Authentik login opens
+T.I.T.A.N with no second password. The proxy sends `X-authentik-*` headers and a
+shared secret, `X-Authentik-Gate`; T.I.T.A.N ignores the headers unless the secret
+matches.
+
+```
+TITAN_AUTHENTIK_GATE_SECRET=<the secret the proxy sends>
+TITAN_AUTHENTIK_USERS=blake=wizard,madi=madi   # Authentik name -> T.I.T.A.N account; unlisted = same name
+```
+
+- Only people who already have a T.I.T.A.N account get in. The owner still makes
+  accounts and sets roles; Authentik's groups never raise a role.
+- The page (`GET /`) starts a normal session; passwords keep working.
+- Unset the secret to turn it off.
+
 ## What's not connected (yet)
 
 - **Argos's system monitor** sees only Argos's own box (CPU, GPUs). T.I.T.A.N can show GPU numbers from `GET /api/gpu/latest` with a `json` info line, but that's not a source of containers.

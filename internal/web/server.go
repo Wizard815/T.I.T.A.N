@@ -8,6 +8,7 @@ import (
 	"errors"
 	"github.com/wizard815/titan/internal/hands"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"strconv"
@@ -49,6 +50,7 @@ func readJSON(r *http.Request, v any) error {
 func (a *App) Handler() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		a.authentikSession(w, r)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -120,6 +122,27 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("GET /api/events", a.events)
 	m.HandleFunc("GET /api/glance", a.glance)
 	return m
+}
+
+// authentikSession starts a normal session when the gated proxy says
+// Authentik signed this person in and they have a T.I.T.A.N account.
+// Nobody gets an account this way; the owner still makes them.
+func (a *App) authentikSession(w http.ResponseWriter, r *http.Request) {
+	name := a.Authentik.Account(r)
+	if name == "" {
+		return
+	}
+	if c, err := r.Cookie(cookieName); err == nil {
+		if u, err := a.Auth.Session(r.Context(), c.Value); err == nil && u.Name == name {
+			return
+		}
+	}
+	tok, err := a.Auth.SessionFor(r.Context(), name)
+	if err != nil {
+		slog.Info("authentik sign-in: no usable T.I.T.A.N account", "account", name)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: tok, Path: "/", HttpOnly: true, Secure: a.Secure, SameSite: http.SameSiteLaxMode, MaxAge: int((14 * 24 * time.Hour).Seconds())})
 }
 
 // signedIn needs a session (and at least role, if given). Writes also need

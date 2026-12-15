@@ -193,6 +193,7 @@ func serve(cfgPath, dataPath string, d *db.DB, a *auth.Auth) error {
 		ExportToken: os.Getenv("TITAN_EXPORT_TOKEN"), HookToken: os.Getenv("TITAN_HOOK_TOKEN"), GlanceToken: os.Getenv("TITAN_GLANCE_TOKEN"), Salt: s,
 		Playbooks: book, OwnerName: env("TITAN_OWNER_LABEL", "Wizard"), Secure: os.Getenv("TITAN_SECURE_COOKIE") == "1",
 		ModelCalls: modelCalls,
+		Authentik:  auth.Authentik{Secret: os.Getenv("TITAN_AUTHENTIK_GATE_SECRET"), Names: auth.ParseNames(os.Getenv("TITAN_AUTHENTIK_USERS"))},
 	}
 	if o := cfg.Overseer; o != nil {
 		if app.OverseerToken = os.Getenv(o.TokenEnv); app.OverseerToken == "" {

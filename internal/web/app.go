@@ -49,9 +49,10 @@ type App struct {
 	GlanceToken string // DASH's bearer token for /api/glance (read-only)
 	// OverseerToken is T.I.T.A.N's lookup token for Overseer (house_history).
 	OverseerToken string
-	Salt          string // for pseudonyms in events
-	OwnerName     string // shown to people, e.g. "Wizard"
-	Secure        bool   // Secure cookies (behind HTTPS)
+	Salt          string         // for pseudonyms in events
+	OwnerName     string         // shown to people, e.g. "Wizard"
+	Secure        bool           // Secure cookies (behind HTTPS)
+	Authentik     auth.Authentik // header sign-in behind the gated proxy (off when its Secret is empty)
 	// ModelCalls is the owner's "Model calls" switch, shared with the
 	// models and the ranker (see models.go).
 	ModelCalls *agent.Switch
@@ -737,40 +738,44 @@ func (a *App) quiet(ctx context.Context, id string) bool {
 	return one || all
 }
 
-// hook tells another system (Hermes) what happened: needs_owner,
-// self_fix or back_up. Names of people never go in it.
+// hook tells other systems (Hermes, Radio Tower) what happened: needs_owner,
+// self_fix or back_up. Names of people never go in it. Each hook is signed
+// with its own secret.
 func (a *App) hook(ctx context.Context, kind string, s config.Service, detail, why string) {
-	h := a.Cfg.Notify.Hook
-	if h == nil || h.URL == "" {
+	hooks := a.Cfg.Notify.AllHooks()
+	if len(hooks) == 0 {
 		return
 	}
 	now := time.Now().Unix()
 	body, _ := json.Marshal(map[string]any{"source": "titan", "event_type": kind, "kind": kind, "service": s.ID, "name": s.Name, "detail": detail, "why": why, "at": now})
-	a.wg.Add(1)
-	go func() {
-		defer a.wg.Done()
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		req, _ := http.NewRequestWithContext(ctx, "POST", h.URL, bytes.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		if t := os.Getenv(h.TokenEnv); h.TokenEnv != "" && t != "" {
-			req.Header.Set("Authorization", "Bearer "+t)
-		}
-		if sec := os.Getenv(h.SecretEnv); h.SecretEnv != "" && sec != "" {
-			// Hermes' generic V2 signature: HMAC-SHA256 of "<timestamp>.<body>".
-			ts := strconv.FormatInt(now, 10)
-			m := hmac.New(sha256.New, []byte(sec))
-			m.Write([]byte(ts + "."))
-			m.Write(body)
-			req.Header.Set("X-Webhook-Timestamp", ts)
-			req.Header.Set("X-Webhook-Signature-V2", hex.EncodeToString(m.Sum(nil)))
-		}
-		if resp, err := a.HTTP.Do(req); err != nil {
-			slog.Warn("hook", "err", err)
-		} else {
-			resp.Body.Close()
-		}
-	}()
+	for _, h := range hooks {
+		h := h
+		a.wg.Add(1)
+		go func() {
+			defer a.wg.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			req, _ := http.NewRequestWithContext(ctx, "POST", h.URL, bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			if t := os.Getenv(h.TokenEnv); h.TokenEnv != "" && t != "" {
+				req.Header.Set("Authorization", "Bearer "+t)
+			}
+			if sec := os.Getenv(h.SecretEnv); h.SecretEnv != "" && sec != "" {
+				// Hermes' generic V2 signature: HMAC-SHA256 of "<timestamp>.<body>".
+				ts := strconv.FormatInt(now, 10)
+				m := hmac.New(sha256.New, []byte(sec))
+				m.Write([]byte(ts + "."))
+				m.Write(body)
+				req.Header.Set("X-Webhook-Timestamp", ts)
+				req.Header.Set("X-Webhook-Signature-V2", hex.EncodeToString(m.Sum(nil)))
+			}
+			if resp, err := a.HTTP.Do(req); err != nil {
+				slog.Warn("hook", "url", h.URL, "err", err)
+			} else {
+				resp.Body.Close()
+			}
+		}()
+	}
 }
 
 // lowerFirst turns "Restart FAITH" into "restart FAITH" for mid-sentence use.

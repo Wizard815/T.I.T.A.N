@@ -193,6 +193,21 @@ type RemoteHands struct {
 type Notify struct {
 	NtfyURL string `yaml:"ntfy_url"` // optional: POST a line here for the owner
 	Hook    *Hook  `yaml:"hook"`     // optional: POST JSON here (Hermes) when T.I.T.A.N needs the owner, fixed something, or something came back
+	Hooks   []Hook `yaml:"hooks"`    // optional: more hooks, each signed with its own secret (e.g. Radio Tower next to Hermes)
+}
+
+// AllHooks is hook plus hooks, skipping empty ones.
+func (n Notify) AllHooks() []Hook {
+	var out []Hook
+	if n.Hook != nil && n.Hook.URL != "" {
+		out = append(out, *n.Hook)
+	}
+	for _, h := range n.Hooks {
+		if h.URL != "" {
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 // Hook is another system T.I.T.A.N tells about incidents, such as Hermes.

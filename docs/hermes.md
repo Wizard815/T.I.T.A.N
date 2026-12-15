@@ -20,7 +20,12 @@ In titan.yaml:
 ```yaml
 notify:
   hook: {url: http://hermes:8644/webhooks/titan, secret_env: TITAN_HERMES_SECRET}
+  hooks:   # more targets, each with its own secret, e.g. Radio Tower
+    - {url: http://radio-tower:8170/hooks/titan, secret_env: TITAN_RADIO_SECRET}
 ```
+
+Every hook gets the same event, signed with its own secret. A hook that
+can't be reached is logged and skipped; the others still get it.
 
 In Hermes (`config.yaml`), a webhook route with the same secret:
 

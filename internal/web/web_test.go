@@ -1255,6 +1255,47 @@ func TestTitan_HookIsSignedForHermes(t *testing.T) {
 	}
 }
 
+func TestTitan_HooksGoToEveryTargetWithItsOwnSecret(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	type hit struct {
+		sig, ts string
+		body    []byte
+	}
+	mk := func() (*httptest.Server, chan hit) {
+		ch := make(chan hit, 8)
+		return httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			ch <- hit{r.Header.Get("X-Webhook-Signature-V2"), r.Header.Get("X-Webhook-Timestamp"), b}
+		})), ch
+	}
+	hermes, hc := mk()
+	defer hermes.Close()
+	radio, rc := mk()
+	defer radio.Close()
+	t.Setenv("TEST_HERMES_SECRET", "hermes-secret")
+	t.Setenv("TEST_RADIO_SECRET", "radio-secret")
+	w.app.Cfg.Notify.Hook = &config.Hook{URL: hermes.URL, SecretEnv: "TEST_HERMES_SECRET"}
+	w.app.Cfg.Notify.Hooks = []config.Hook{{URL: radio.URL, SecretEnv: "TEST_RADIO_SECRET"}, {URL: ""}}
+	w.app.hook(ctx, "self_fix", config.Service{ID: "plex", Name: "Plex"}, "", "Restarted it.")
+	w.app.Wait()
+	check := func(ch chan hit, secret string) {
+		t.Helper()
+		if len(ch) != 1 {
+			t.Fatalf("want one hook, got %d", len(ch))
+		}
+		h := <-ch
+		m := hmac.New(sha256.New, []byte(secret))
+		m.Write([]byte(h.ts + "."))
+		m.Write(h.body)
+		if h.sig != hex.EncodeToString(m.Sum(nil)) || !strings.Contains(string(h.body), `"kind":"self_fix"`) {
+			t.Fatalf("hook: %s %s", h.sig, h.body)
+		}
+	}
+	check(hc, "hermes-secret")
+	check(rc, "radio-secret")
+}
+
 func TestTitan_ActivityShowsOnlyWhatYouCanSee(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
