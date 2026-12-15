@@ -49,9 +49,10 @@ type App struct {
 	GlanceToken string // DASH's bearer token for /api/glance (read-only)
 	// OverseerToken is T.I.T.A.N's lookup token for Overseer (house_history).
 	OverseerToken string
-	Salt          string // for pseudonyms in events
-	OwnerName     string // shown to people, e.g. "Wizard"
-	Secure        bool   // Secure cookies (behind HTTPS)
+	Salt          string         // for pseudonyms in events
+	OwnerName     string         // shown to people, e.g. "Wizard"
+	Secure        bool           // Secure cookies (behind HTTPS)
+	Authentik     auth.Authentik // header sign-in behind the gated proxy (off when its Secret is empty)
 	// ModelCalls is the owner's "Model calls" switch, shared with the
 	// models and the ranker (see models.go).
 	ModelCalls *agent.Switch
