@@ -42,6 +42,13 @@ type User struct {
 	Manages []string
 	// MustChange is set after an owner's reset (see db.ChangePassword).
 	MustChange int
+	// Thread keeps one conversation's history apart from the account's
+	// others (a Home Assistant Assist chat, say). "" is the account's own
+	// chat on the page.
+	Thread string
+	// Plain asks for full sentences for this answer (read out by a voice
+	// assistant), whatever the house style is.
+	Plain bool
 }
 
 // Runs reports whether u was handed service id to run. The room never runs
@@ -61,6 +68,9 @@ func (u User) Runs(id string) bool {
 func (u User) key() string {
 	if u.Room {
 		return "#room"
+	}
+	if u.Thread != "" {
+		return u.Name + "#" + u.Thread
 	}
 	return u.Name
 }
@@ -344,7 +354,7 @@ func (a *Agent) Ask(ctx context.Context, u User, text string) Turn {
 	}
 
 	style := cavemanStyle
-	if a.Plain {
+	if a.Plain || u.Plain {
 		style = plainStyle
 	}
 	sys := fmt.Sprintf(helperPrompt, a.Owner, u.Name, u.Role, style, a.skillList(u))
@@ -527,12 +537,26 @@ func (a *Agent) remember(name string, m ...Message) {
 	if a.history == nil {
 		a.history = map[string][]Message{}
 	}
+	if _, ok := a.history[name]; !ok && strings.Contains(name, "#") && len(a.history) >= maxThreads {
+		// Threads come and go (every Assist chat is one); drop some other
+		// thread rather than grow for ever. People's own chats stay.
+		for k := range a.history {
+			if k != "#room" && strings.Contains(k, "#") {
+				delete(a.history, k)
+				delete(a.last, k)
+				break
+			}
+		}
+	}
 	h := append(a.history[name], m...)
 	if len(h) > 8 {
 		h = h[len(h)-8:]
 	}
 	a.history[name] = h
 }
+
+// maxThreads is how many conversations are remembered at once.
+const maxThreads = 300
 
 // Explain asks the helper to say its last answer again in full sentences.
 // The button sends no text of the person's, so it skips the guard.
@@ -563,5 +587,15 @@ func (a *Agent) Forget(name string) {
 	a.mu.Lock()
 	delete(a.history, name)
 	delete(a.last, name)
+	for k := range a.history {
+		if strings.HasPrefix(k, name+"#") {
+			delete(a.history, k)
+		}
+	}
+	for k := range a.last {
+		if strings.HasPrefix(k, name+"#") {
+			delete(a.last, k)
+		}
+	}
 	a.mu.Unlock()
 }

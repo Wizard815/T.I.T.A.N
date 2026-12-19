@@ -195,6 +195,15 @@ func serve(cfgPath, dataPath string, d *db.DB, a *auth.Auth) error {
 		ModelCalls: modelCalls,
 		Authentik:  auth.Authentik{Secret: os.Getenv("TITAN_AUTHENTIK_GATE_SECRET"), Names: auth.ParseNames(os.Getenv("TITAN_AUTHENTIK_USERS"))},
 	}
+	if app.Devices, err = web.DevicesFromEnv(os.Environ(), os.Getenv); err != nil {
+		return err
+	}
+	if err := app.SyncDevices(ctx); err != nil {
+		return err
+	}
+	if app.FrameAncestors, err = web.ParseOrigins(os.Getenv("TITAN_FRAME_ANCESTORS")); err != nil {
+		return err
+	}
 	if o := cfg.Overseer; o != nil {
 		if app.OverseerToken = os.Getenv(o.TokenEnv); app.OverseerToken == "" {
 			slog.Warn("overseer.url is set but its token is empty, so house_history is off: make one with `docker exec overseer /overseer token add titan lookup` and put it in " + o.TokenEnv)

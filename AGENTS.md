@@ -27,6 +27,7 @@ T.I.T.A.N (Timely Intelligence for Tasks, Answers, and Navigation) is a status b
 - **`house_history` looks things up in Overseer** with a lookup token (catch-up, then search of house sources only). Owner by default, never the room; non-owners never get hits about services they can't see.
 - **The A.U.T.O tab is owners only** (`/api/owner/auto/*`), never the room. A.U.T.O keeps its own list and Yes; T.I.T.A.N only passes the owner's name with the answer.
 - **Gateway callers act as `gateway:<caller>`** with the role from `TITAN_GATEWAY_ROLE_<CALLER>` and the room's limits (no personal services). Only keys with the approve scope get the `fix` op, and the fix still goes through `Decide`. Keep `internal/gateway` identical across the three apps.
+- **Devices (tablets, Home Assistant) are their own accounts** from `TITAN_DEVICE_KEY_<NAME>` / `TITAN_DEVICE_ROLE_<NAME>` (`internal/web/devices.go`, [docs/devices.md](docs/devices.md)). Never a person's account or role; never account or password changes, whatever the role; their fixes wait for their own Yes. `/api/v1/*` takes the key as a Bearer token; owners read a device's audit, never a person's chats.
 - **Models are Argos names** (`titan-guard`, `titan-agent`, `titan-fallback`); pick real models in Argos.
 - Secrets in env vars only. Dependencies pinned.
 - New behaviour gets a test (`go test ./...`); security rules especially. Test names: `TestTitan_*`, `TestHands_*`, `TestConfig_*`, `TestGateway_*`.

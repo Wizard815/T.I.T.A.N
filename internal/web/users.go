@@ -28,6 +28,7 @@ func (a *App) users(w http.ResponseWriter, r *http.Request) {
 	}
 	for i := range us {
 		us[i].Manages, _ = a.DB.Grants(r.Context(), us[i].Name)
+		us[i].Device = a.Devices.Is(us[i].Name)
 	}
 	runnable := []map[string]string{}
 	for _, s := range a.Runnable() {
@@ -91,6 +92,10 @@ func (a *App) changeUser(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, me := r.Context(), userFrom(r)
 	name := r.PathValue("name")
+	if a.Devices.Is(name) {
+		fail(w, 400, name+" is a tablet. Change its role in TITAN_DEVICE_ROLE_ and its key in TITAN_DEVICE_KEY_, then restart T.I.T.A.N.")
+		return
+	}
 	if _, err := a.DB.GetUser(ctx, name); err != nil {
 		fail(w, 404, "There's no account called "+name+".")
 		return

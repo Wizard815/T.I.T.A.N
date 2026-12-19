@@ -101,6 +101,19 @@ CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,         -- e.g. model_calls
   value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS chats (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at INTEGER NOT NULL,
+  name TEXT NOT NULL,            -- the account that asked
+  conv TEXT NOT NULL DEFAULT '', -- '' = the account's own chat on the page
+  via TEXT NOT NULL,             -- page | api
+  text TEXT NOT NULL,
+  reply TEXT NOT NULL,
+  verdict TEXT NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  proposals TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS chats_name ON chats(name, id);
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at INTEGER NOT NULL,
@@ -164,7 +177,8 @@ type User struct {
 	// working, so a forgotten reset can't be picked up by someone else later.
 	MustChange int      `json:"must_change"`
 	ResetUntil int64    `json:"-"`
-	Manages    []string `json:"manages"` // services this account runs (see grants)
+	Manages    []string `json:"manages"`          // services this account runs (see grants)
+	Device     bool     `json:"device,omitempty"` // a tablet or app with a key (set by the web package)
 }
 
 // Must-change modes.
@@ -244,6 +258,7 @@ func (d *DB) SetRole(ctx context.Context, name, role string) error {
 
 func (d *DB) RemoveUser(ctx context.Context, name string) error {
 	d.ExecContext(ctx, `DELETE FROM grants WHERE name = ?`, name)
+	d.ExecContext(ctx, `DELETE FROM chats WHERE name = ?`, name)
 	r, err := d.ExecContext(ctx, `DELETE FROM users WHERE name = ?`, name)
 	if err != nil {
 		return err
@@ -301,6 +316,7 @@ func (d *DB) Rename(ctx context.Context, old, name string) error {
 		`UPDATE room SET author = ? WHERE author = ?`,
 		`UPDATE room SET for_name = ? WHERE for_name = ?`,
 		`UPDATE quiet SET by = ? WHERE by = ?`,
+		`UPDATE chats SET name = ? WHERE name = ?`,
 	} {
 		if _, err := tx.ExecContext(ctx, q, name, old); err != nil {
 			return err
@@ -426,6 +442,9 @@ func (d *DB) Prune(ctx context.Context, keep time.Duration) error {
 	}
 	if err == nil {
 		_, err = d.ExecContext(ctx, `DELETE FROM room WHERE at < ?`, time.Now().Add(-keep).Unix())
+	}
+	if err == nil {
+		_, err = d.ExecContext(ctx, `DELETE FROM chats WHERE at < ?`, time.Now().Add(-keep).Unix())
 	}
 	return err
 }
@@ -743,6 +762,117 @@ func (d *DB) RemoveLine(ctx context.Context, id int64) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// ---- chats: what each account asked T.I.T.A.N and what it said ----
+
+// Chat is one turn: the ask, the answer, and the guard's verdict.
+type Chat struct {
+	ID        int64           `json:"id"`
+	At        int64           `json:"at"`
+	Name      string          `json:"-"`
+	Conv      string          `json:"conversation_id"`
+	Via       string          `json:"via"`
+	Text      string          `json:"text"`
+	Reply     string          `json:"reply"`
+	Verdict   string          `json:"verdict"`
+	Reason    string          `json:"reason,omitempty"`
+	Proposals json.RawMessage `json:"proposals,omitempty"`
+}
+
+func (d *DB) AddChat(ctx context.Context, c Chat) error {
+	_, err := d.ExecContext(ctx, `INSERT INTO chats (at, name, conv, via, text, reply, verdict, reason, proposals) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		time.Now().Unix(), c.Name, c.Conv, c.Via, c.Text, c.Reply, c.Verdict, c.Reason, string(c.Proposals))
+	return err
+}
+
+// Chats returns an account's newest turns, oldest first. conv nil means
+// every conversation; otherwise only that one ("" is the page's chat).
+func (d *DB) Chats(ctx context.Context, name string, conv *string, limit int) ([]Chat, error) {
+	q := `SELECT id, at, conv, via, text, reply, verdict, reason, proposals FROM chats WHERE name = ?`
+	args := []any{name}
+	if conv != nil {
+		q += ` AND conv = ?`
+		args = append(args, *conv)
+	}
+	q = `SELECT * FROM (` + q + ` ORDER BY id DESC LIMIT ?) ORDER BY id`
+	rows, err := d.QueryContext(ctx, q, append(args, limit)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Chat{}
+	for rows.Next() {
+		c := Chat{Name: name}
+		var props string
+		if err := rows.Scan(&c.ID, &c.At, &c.Conv, &c.Via, &c.Text, &c.Reply, &c.Verdict, &c.Reason, &props); err != nil {
+			return nil, err
+		}
+		if props != "" && props != "null" {
+			c.Proposals = json.RawMessage(props)
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// Conversation is one thread of an account's chats, for a list.
+type Conversation struct {
+	ID    string `json:"conversation_id"`
+	Via   string `json:"via"`
+	First int64  `json:"started"`
+	Last  int64  `json:"last"`
+	Turns int    `json:"turns"`
+	Text  string `json:"last_text"`
+}
+
+// Conversations lists an account's threads, newest first.
+func (d *DB) Conversations(ctx context.Context, name string, limit int) ([]Conversation, error) {
+	rows, err := d.QueryContext(ctx, `SELECT conv, min(at), max(at), count(*), max(id) FROM chats WHERE name = ? GROUP BY conv ORDER BY max(id) DESC LIMIT ?`, name, limit)
+	if err != nil {
+		return nil, err
+	}
+	var out []Conversation
+	var last []int64
+	for rows.Next() {
+		var c Conversation
+		var id int64
+		if err := rows.Scan(&c.ID, &c.First, &c.Last, &c.Turns, &id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out = append(out, c)
+		last = append(last, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i, id := range last {
+		d.QueryRowContext(ctx, `SELECT via, text FROM chats WHERE id = ?`, id).Scan(&out[i].Via, &out[i].Text)
+	}
+	if out == nil {
+		out = []Conversation{}
+	}
+	return out, nil
+}
+
+// ProposalsBy lists the fixes offered to an account, newest first.
+func (d *DB) ProposalsBy(ctx context.Context, name string, limit int) ([]Proposal, error) {
+	rows, err := d.QueryContext(ctx, `SELECT id, service, action, state, result, created_at, decided_at FROM proposals WHERE name = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`, name, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Proposal{}
+	for rows.Next() {
+		p := Proposal{Name: name}
+		if err := rows.Scan(&p.ID, &p.Service, &p.Action, &p.State, &p.Result, &p.CreatedAt, &p.DecidedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 // ---- events for Overseer ----
