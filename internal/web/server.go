@@ -137,6 +137,15 @@ func (a *App) authentikSession(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	u, err := a.Auth.DB.GetUser(r.Context(), name)
+	if err != nil {
+		slog.Info("authentik sign-in: no usable T.I.T.A.N account", "account", name)
+		return
+	}
+	if ceiling := auth.Ceiling(r); !auth.Allows(ceiling, u.Role) {
+		slog.Info("authentik sign-in: Authentik group too low for this account", "account", name, "role", u.Role, "group_allows", ceiling)
+		return
+	}
 	tok, err := a.Auth.SessionFor(r.Context(), name)
 	if err != nil {
 		slog.Info("authentik sign-in: no usable T.I.T.A.N account", "account", name)

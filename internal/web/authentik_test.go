@@ -37,7 +37,7 @@ func TestTitan_AuthentikHeaderSignIn(t *testing.T) {
 	if _, code := visit("X-Authentik-Gate", gate, "X-Authentik-Username", "stranger"); code != 401 {
 		t.Fatalf("no T.I.T.A.N account: want 401, got %d", code)
 	}
-	c, code := visit("X-Authentik-Gate", gate, "X-Authentik-Username", "blake")
+	c, code := visit("X-Authentik-Gate", gate, "X-Authentik-Username", "blake", "X-Authentik-Groups", "authentik Admins|admin")
 	if code != 200 {
 		t.Fatalf("mapped owner: want 200, got %d", code)
 	}
@@ -48,8 +48,27 @@ func TestTitan_AuthentikHeaderSignIn(t *testing.T) {
 	if _, me := c.do("GET", "/api/me", nil); code != 200 || me["role"] != "family" {
 		t.Fatalf("Authentik groups never raise a role: %d %v", code, me)
 	}
+	// The group must reach the account's role: a lower tier opens nothing.
+	for _, tc := range []struct {
+		user, groups string
+		want         int
+	}{
+		{"blake", "", 401},                 // no house group at all
+		{"blake", "household", 401},        // household never opens the owner
+		{"blake", "friends|guests", 401},   // nor do friends
+		{"sam", "household", 200},          // family account, household tier
+		{"sam", "family", 200},             // family account, family tier
+		{"sam", "parent", 200},             // FAITH's old role groups still count
+		{"sam", "friends", 401},            // family account, friends tier
+		{"alex", "guests", 200},            // friend account, guests tier
+		{"sam", "constructor|nobody", 401}, // unknown groups count for nothing
+	} {
+		if _, code := visit("X-Authentik-Gate", gate, "X-Authentik-Username", tc.user, "X-Authentik-Groups", tc.groups); code != tc.want {
+			t.Errorf("%s in %q: want %d, got %d", tc.user, tc.groups, tc.want, code)
+		}
+	}
 	w.app.Authentik = auth.Authentik{}
-	if _, code := visit("X-Authentik-Gate", "", "X-Authentik-Username", "blake"); code != 401 {
+	if _, code := visit("X-Authentik-Gate", "", "X-Authentik-Username", "blake", "X-Authentik-Groups", "admin"); code != 401 {
 		t.Fatalf("off when no secret: %d", code)
 	}
 }

@@ -100,6 +100,11 @@ TITAN_AUTHENTIK_USERS=blake=wizard,madi=madi   # Authentik name -> T.I.T.A.N acc
 
 - Only people who already have a T.I.T.A.N account get in. The owner still makes
   accounts and sets roles; Authentik's groups never raise a role.
+- The person's Authentik group must reach their T.I.T.A.N role, or nothing opens:
+  `admin` opens owner; `household`, `family` (and FAITH's old `parent`,
+  `kid-pro`, `kid-lite`) open family; `friends` and `guests` open friend. Take
+  someone out of a group and their Authentik sign-in stops; a session they
+  already have runs out as usual (14 days), and the password still works.
 - The page (`GET /`) starts a normal session; passwords keep working.
 - Unset the secret to turn it off.
 
