@@ -83,6 +83,13 @@ Every call takes `Authorization: Bearer <device key>`.
 | `GET /api/v1/board` | The board as this device sees it |
 | `POST /api/v1/proposals/{id}` `{"yes": true}` | The Yes (or No) for a fix this device was offered |
 
+Plain status questions about one service ("is plex down?", "how's
+minecraft", "plex status") are answered straight from the board, with no
+model: well under a second. Anything else goes through the guard and the
+helper and takes as long as the models do (tens of seconds on a busy
+Argos). A down service this device may fix also goes to the helper, so it
+can offer the fix. `plain: true` takes Markdown out of the reply.
+
 A conversation remembers the last few exchanges while T.I.T.A.N runs; the
 log of asks is kept with the other history and pruned with it. A wrong key
 is refused (401); 20 wrong keys from one address in 10 minutes are slowed

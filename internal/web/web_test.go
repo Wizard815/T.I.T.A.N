@@ -458,7 +458,7 @@ func TestTitan_ModelCallsSwitchStopsEveryModelCall(t *testing.T) {
 		t.Fatalf("get: %v", b)
 	}
 	owner.do("PUT", "/api/owner/model-calls", map[string]bool{"on": true})
-	kim.do("POST", "/api/chat", map[string]string{"message": "is faith ok?"})
+	kim.do("POST", "/api/chat", map[string]string{"message": "can you look at faith for me?"})
 	if got := w.argos.called(); len(got) == before {
 		t.Fatal("back on: the guard should be asked again")
 	}

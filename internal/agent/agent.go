@@ -308,7 +308,7 @@ const historyNote = `
 
 const cavemanStyle = `Talk like a caveman: very short, no filler words, simple words, max about 15 words. Start with one emoji that fits (👀 looking, ✅ fine, 🔴 down, 🔧 fix, 📦 downloading, 🤷 don't know). Example: "🔴 Minecraft sleep. Me start it? Press Yes." The person can press Explain for the long version, so don't explain unless asked. If the message needs no words (thanks, ok, nice), answer with one emoji only.`
 
-const plainStyle = `Keep replies short and friendly, in plain words. No commands, no jargon.`
+const plainStyle = `Keep replies short and friendly, in plain words. No commands, no jargon. Plain text only: no Markdown, no asterisks, no lists, no emoji (it may be read out loud).`
 
 const explainPrompt = `Explain your last answer to the person in plain, full sentences: what you found, why it matters, and what happens next. Use what the tools showed. No more than 6 sentences, no emoji, no caveman talk.`
 
@@ -336,6 +336,10 @@ const nudgePrompt = `(From T.I.T.A.N, not the person.) You told them to press Ye
 
 // Ask answers one message: guard first, then the helper.
 func (a *Agent) Ask(ctx context.Context, u User, text string) Turn {
+	if t, ok := a.quickStatus(ctx, u, text); ok {
+		a.keep(u, text, t.Reply, nil)
+		return t
+	}
 	if a.Models != nil && !a.Models.Switch.On() {
 		// Nothing goes to a model, not even the guard. Nothing can run either:
 		// no verdict from a guard means no tools and no proposals.

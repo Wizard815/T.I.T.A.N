@@ -278,6 +278,9 @@ func (a *App) v1Ask(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
 	u.Thread, u.Plain = conv, b.Plain
 	t := a.ChatVia(r.Context(), u, strings.TrimSpace(b.Message), "api")
+	if b.Plain {
+		t.Reply = agent.PlainText(t.Reply)
+	}
 	if t.Proposals == nil {
 		t.Proposals = []agent.Proposal{}
 	}

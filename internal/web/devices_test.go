@@ -133,7 +133,7 @@ func TestTitan_FamilyTabletAsksThroughTheGuard(t *testing.T) {
 	if code, _ := w.api("glance-token", "POST", "/api/v1/ask", map[string]string{"message": "is plex down?"}); code != 401 {
 		t.Fatalf("the glance token must not open chat: %d", code)
 	}
-	code, res := w.api(familyKey, "POST", "/api/v1/ask", map[string]any{"message": "is plex down?", "plain": true})
+	code, res := w.api(familyKey, "POST", "/api/v1/ask", map[string]any{"message": "plex keeps buffering tonight, what's going on?", "plain": true})
 	if code != 200 || !strings.Contains(str(res["reply"]), "Plex is down") || res["verdict"] != "allow" {
 		t.Fatalf("ask: %d %v", code, res)
 	}
@@ -179,7 +179,7 @@ func TestTitan_FamilyTabletAsksThroughTheGuard(t *testing.T) {
 		t.Fatalf("two conversations: %v", cs)
 	}
 	_, one := w.api(familyKey, "GET", "/api/v1/conversations/"+conv, nil)
-	if turns := one["turns"].([]any); len(turns) != 2 || turns[0].(map[string]any)["text"] != "is plex down?" {
+	if turns := one["turns"].([]any); len(turns) != 2 || turns[0].(map[string]any)["text"] != "plex keeps buffering tonight, what's going on?" {
 		t.Fatalf("turns: %v", one)
 	}
 	if code, _ := w.api(ownerKey, "GET", "/api/v1/conversations/"+conv, nil); code != 404 {
@@ -347,5 +347,44 @@ func TestTitan_HomeAssistantMayFrameThePage(t *testing.T) {
 	resp.Body.Close()
 	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'self' https://ha.example.com http://192.168.1.5:8123") {
 		t.Fatalf("csp: %s", csp)
+	}
+}
+
+func TestTitan_StatusQuestionsSkipTheModels(t *testing.T) {
+	w := newWorld(t)
+	withDevices(t, w)
+	w.argos.reply = func(model string, body map[string]any) (int, map[string]any) {
+		if model == "guard-m" {
+			return 200, text(`{"verdict":"allow","reason":"ok"}`)
+		}
+		return 200, text("**Plex** is *down*. Check the [tunnel](http://x).")
+	}
+	code, res := w.api(familyKey, "POST", "/api/v1/ask", map[string]any{"message": "is plex down?", "plain": true})
+	if code != 200 || len(w.argos.called()) != 0 {
+		t.Fatalf("a status question needs no model: %d %v %v", code, res, w.argos.called())
+	}
+	if r := str(res["reply"]); !strings.Contains(r, "Plex is down because Outside access is down") || strings.Contains(r, "*") {
+		t.Fatalf("reply: %q", r)
+	}
+	// A service the tablet can't see isn't answered by code (or at all).
+	w.api(familyKey, "POST", "/api/v1/ask", map[string]any{"message": "is sam's hermes down?", "plain": true})
+	if len(w.argos.called()) == 0 {
+		t.Fatal("a service it can't see goes the normal way")
+	}
+	// A down service with a fix this tablet may ask for goes to the helper,
+	// which offers it; plain strips the Markdown.
+	n := len(w.argos.called())
+	_, res = w.api(familyKey, "POST", "/api/v1/ask", map[string]any{"message": "is minecraft down?", "plain": true})
+	if len(w.argos.called()) == n {
+		t.Fatal("minecraft is down and fixable: the helper should answer")
+	}
+	if r := str(res["reply"]); r != "Plex is down. Check the tunnel." {
+		t.Fatalf("plain must strip Markdown: %q", r)
+	}
+	// Fix asks never take the quick path.
+	n = len(w.argos.called())
+	w.api(familyKey, "POST", "/api/v1/ask", map[string]any{"message": "is faith up? please restart it"})
+	if len(w.argos.called()) == n {
+		t.Fatal("a fix ask goes through the guard")
 	}
 }
