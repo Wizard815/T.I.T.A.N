@@ -132,7 +132,8 @@ type Turn struct {
 	Proposals []Proposal `json:"proposals,omitempty"`
 	Calls     []string   `json:"calls,omitempty"` // tool calls, for the log
 
-	asked string // the person's message, for checks on what the helper proposes
+	asked string    // the person's message, for checks on what the helper proposes
+	given []Message // what the quick path answered from, so Explain has it
 }
 
 // screen catches the plainly destructive asks without spending a model call.
@@ -337,7 +338,7 @@ const nudgePrompt = `(From T.I.T.A.N, not the person.) You told them to press Ye
 // Ask answers one message: guard first, then the helper.
 func (a *Agent) Ask(ctx context.Context, u User, text string) Turn {
 	if t, ok := a.quickStatus(ctx, u, text); ok {
-		a.keep(u, text, t.Reply, nil)
+		a.keep(u, text, t.Reply, append(t.given, Message{Role: "user", Content: text}, Message{Role: "assistant", Content: t.Reply}))
 		return t
 	}
 	if a.Models != nil && !a.Models.Switch.On() {

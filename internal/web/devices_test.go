@@ -238,6 +238,16 @@ func TestTitan_TabletFixWaitsForItsOwnYes(t *testing.T) {
 	if fix == nil || fix["state"] != "done" || fix["text"] != "Start Minecraft" {
 		t.Fatalf("the audit shows the fix: %v", au)
 	}
+	// An offer nobody answered shows as expired, not pending for ever.
+	_, res = w.api(familyKey, "POST", "/api/v1/ask", map[string]string{"message": "start the minecraft server"})
+	id = res["proposals"].([]any)[0].(map[string]any)["id"].(string)
+	w.app.DB.Exec(`UPDATE proposals SET created_at = created_at - 3600 WHERE id = ?`, id)
+	_, au = w.api(familyKey, "GET", "/api/v1/audit", nil)
+	for _, it := range au["items"].([]any) {
+		if m := it.(map[string]any); m["kind"] == "fix" && m["state"] == "pending" {
+			t.Fatalf("an old offer must read expired: %v", m)
+		}
+	}
 }
 
 func TestTitan_TabletPageCantChangeAccounts(t *testing.T) {
@@ -366,6 +376,15 @@ func TestTitan_StatusQuestionsSkipTheModels(t *testing.T) {
 	if r := str(res["reply"]); !strings.Contains(r, "Plex is down because Outside access is down") || strings.Contains(r, "*") {
 		t.Fatalf("reply: %q", r)
 	}
+	// Explain still works after a quick answer: the helper gets the status row.
+	k2 := w.tablet(familyKey)
+	k2.do("POST", "/api/chat", map[string]string{"message": "is plex down?"})
+	if _, ex := k2.do("POST", "/api/explain", map[string]any{}); !strings.Contains(str(ex["reply"]), "Plex") || len(w.argos.called()) != 1 {
+		t.Fatalf("explain after a quick answer: %v %v", ex, w.argos.called())
+	}
+	w.argos.mu.Lock()
+	w.argos.calls = nil
+	w.argos.mu.Unlock()
 	// A service the tablet can't see isn't answered by code (or at all).
 	w.api(familyKey, "POST", "/api/v1/ask", map[string]any{"message": "is sam's hermes down?", "plain": true})
 	if len(w.argos.called()) == 0 {

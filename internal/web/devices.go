@@ -368,10 +368,8 @@ func (a *App) Audit(ctx context.Context, name string, limit int) ([]AuditItem, e
 		return nil, err
 	}
 	out := []AuditItem{}
-	for i := len(chats) - 1; i >= 0; i-- { // newest first, so equal times keep that order
-		c := chats[i]
-		out = append(out, AuditItem{At: c.At, Kind: "ask", Via: c.Via, Text: c.Text, Reply: c.Reply, Verdict: c.Verdict, Reason: c.Reason})
-	}
+	// Fixes first: a fix and the ask that offered it share a second, and
+	// the fix came after.
 	for _, p := range props {
 		at := p.CreatedAt
 		if p.DecidedAt > at {
@@ -381,7 +379,15 @@ func (a *App) Audit(ctx context.Context, name string, limit int) ([]AuditItem, e
 		if s, ok := a.find(p.Service); ok {
 			label = proposalLabel(p.Action, s.Name)
 		}
-		out = append(out, AuditItem{At: at, Kind: "fix", Text: label, Service: p.Service, Action: p.Action, State: p.State, Result: p.Result})
+		state := p.State
+		if state == "pending" && time.Since(time.Unix(p.CreatedAt, 0)) > a.Cfg.Limits.Confirm.D() {
+			state = "expired" // nobody pressed Yes in time
+		}
+		out = append(out, AuditItem{At: at, Kind: "fix", Text: label, Service: p.Service, Action: p.Action, State: state, Result: p.Result})
+	}
+	for i := len(chats) - 1; i >= 0; i-- { // newest first, so equal times keep that order
+		c := chats[i]
+		out = append(out, AuditItem{At: c.At, Kind: "ask", Via: c.Via, Text: c.Text, Reply: c.Reply, Verdict: c.Verdict, Reason: c.Reason})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].At > out[j].At })
 	if len(out) > limit {

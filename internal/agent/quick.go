@@ -63,7 +63,9 @@ func (a *Agent) quickStatus(ctx context.Context, u User, text string) (Turn, boo
 			return Turn{}, false // the helper offers the fix
 		}
 		plain := a.Plain || u.Plain
+		row, _ := json.Marshal(r)
 		return Turn{Reply: statusLine(r.Name, r.Status, r.Warn, r.Detail, r.Cause, a.Owner, plain),
+			given:   []Message{{Role: "system", Content: "You are T.I.T.A.N, the homelab help desk. The board's status for what they asked about: " + string(row)}},
 			Verdict: Verdict{Verdict: Allow, Reason: "A status question about a service they can see, answered from the board."},
 			Calls:   []string{"status (quick)"}, asked: t}, true
 	}
