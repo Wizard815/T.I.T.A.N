@@ -10,7 +10,10 @@ import (
 	"github.com/wizard815/titan/internal/auth"
 )
 
-// fakeAuthentik answers the two calls T.I.T.A.N makes and counts links made.
+// sentTo is the user pk the fake last emailed.
+var sentTo atomic.Value
+
+// fakeAuthentik answers the two calls T.I.T.A.N makes and counts emails sent.
 func fakeAuthentik(t *testing.T, token string) (*httptest.Server, *int32) {
 	var made int32
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -26,9 +29,10 @@ func fakeAuthentik(t *testing.T, token string) (*httptest.Server, *int32) {
 				return
 			}
 			w.Write([]byte(`{"results":[]}`))
-		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/api/v3/core/users/") && strings.HasSuffix(r.URL.Path, "/recovery/"):
+		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/api/v3/core/users/") && strings.HasSuffix(r.URL.Path, "/recovery_email/"):
 			atomic.AddInt32(&made, 1)
-			w.Write([]byte(`{"link":"https://auth.example/if/flow/recovery/?flow_token=` + strings.Split(r.URL.Path, "/")[5] + `"}`))
+			sentTo.Store(strings.Split(r.URL.Path, "/")[5])
+			w.WriteHeader(204)
 		default:
 			w.WriteHeader(404)
 		}
@@ -93,18 +97,15 @@ func TestTitan_AuthentikResetNeedsOwnersYes(t *testing.T) {
 		t.Fatalf("the owner never sees someone else's link: %v", r)
 	}
 	_, r := sam.do("GET", "/api/me/authentik-reset", nil)
-	if r["state"] != "ready" || !strings.Contains(r["link"].(string), "flow_token=7") {
-		t.Fatalf("sam gets his own link: %v", r)
-	}
-	if _, r := sam.do("GET", "/api/me/authentik-reset", nil); r["link"] != nil || r["state"] != "" {
-		t.Fatalf("the link shows only once: %v", r)
+	if r["state"] != "sent" || r["link"] != nil || sentTo.Load() != "7" {
+		t.Fatalf("Authentik emails sam's own account, T.I.T.A.N shows no link: %v %v", r, sentTo.Load())
 	}
 
 	// wizard maps to Authentik blake; a turned-off Authentik account gets no link.
 	wiz.do("POST", "/api/me/authentik-reset", nil)
 	wiz.do("POST", "/api/owner/authentik-resets/wizard/answer", map[string]bool{"yes": true})
-	if _, r := wiz.do("GET", "/api/me/authentik-reset", nil); !strings.Contains(r["link"].(string), "flow_token=1") {
-		t.Fatalf("wizard's link is blake's account: %v", r)
+	if sentTo.Load() != "1" {
+		t.Fatalf("wizard's reset goes to Authentik blake: %v", sentTo.Load())
 	}
 	alex := w.login("alex")
 	alex.do("POST", "/api/me/authentik-reset", nil)

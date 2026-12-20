@@ -127,20 +127,25 @@ TITAN_AUTHENTIK_CREATE=on                       # optional: make the account on 
 
 A signed-in person can ask for a reset of their own Authentik password on
 their Account page. The ask waits on the owner's page (Authentik resets). When
-an owner presses Yes, T.I.T.A.N asks Authentik for a one-time recovery link and
-shows it to that person only, once, for 30 minutes. Decline makes no link.
+an owner presses Yes, T.I.T.A.N asks Authentik to email a one-time recovery
+link to that person's Authentik email. T.I.T.A.N never sees the link. Decline
+sends nothing.
 
 ```
 TITAN_AUTHENTIK_API_URL=https://auth.example.com
 TITAN_AUTHENTIK_API_TOKEN=<token of an Authentik service account>
+TITAN_AUTHENTIK_EMAIL_STAGE=<optional: email stage id, if Authentik asks for one>
 ```
 
-- Make a service account in Authentik with a role that has only "Can view
-  User" and "Reset Password" on users. Nothing else: the token can make
-  recovery links and read user names, and that is all.
-- Authentik needs a recovery flow on its brand, or it refuses to make links.
+- Make a service account in Authentik. Give it "Can view User" globally. Give
+  it "Reset Password" and "Add user" only on the accounts of people who may
+  use the button (Authentik 2026.11 checks both for a recovery email). Never
+  on an admin account or another service account. A global "Add user" would let
+  a leaked token create users straight into a group, and a global "Reset
+  Password" would let it reset an admin.
+- Authentik needs a recovery flow on its brand, and working email.
 - Only for the person's own account (their T.I.T.A.N name, mapped back through
   `TITAN_AUTHENTIK_USERS`). Never a tablet or device account, never the room.
   Only owners who are people answer.
-- The link lives only in T.I.T.A.N's memory. A restart drops waiting asks.
-- Unset either variable to turn it off.
+- Asks live only in T.I.T.A.N's memory. A restart drops waiting asks.
+- Unset the URL or token to turn it off.

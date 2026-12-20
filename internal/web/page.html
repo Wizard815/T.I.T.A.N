@@ -361,7 +361,7 @@
     </section>
     <section id="akOwner" class="hidden">
       <h2>Authentik resets</h2>
-      <p class="hint">People who asked for a reset of their own Authentik password. Yes makes a one-time link that only they see, on their Account page, for 30 minutes.</p>
+      <p class="hint">People who asked for a reset of their own Authentik password. Yes has Authentik email them a one-time reset link (30 minutes). T.I.T.A.N never sees the link.</p>
       <table><thead><tr><th>Who</th><th>Asked</th><th></th></tr></thead><tbody id="akAsks"></tbody></table>
       <p class="msg" id="akOwnerMsg" role="status" aria-live="polite"></p>
     </section>
@@ -432,10 +432,9 @@
     </form>
     <div id="akReset" class="hidden" style="margin-top:22px">
       <h2>Your Authentik password</h2>
-      <p class="hint">Forgot the password you sign in to the house apps with? Ask here. When the owner says Yes, a one-time link shows here for 30 minutes. It opens only once.</p>
+      <p class="hint">Forgot the password you sign in to the house apps with? Ask here. When the owner says Yes, Authentik emails a one-time reset link to your house email. It works for 30 minutes.</p>
       <button type="button" id="akAsk">Ask for a reset link</button>
       <p class="msg" id="akMsg" role="status" aria-live="polite"></p>
-      <p id="akLink" class="hidden"><a id="akLinkA" rel="noreferrer" target="_blank">Open your reset link</a></p>
     </div>
   </section>
 </div>
@@ -1070,11 +1069,10 @@ async function loadMyReset() {
     const r = await api('/api/me/authentik-reset');
     $('akReset').classList.toggle('hidden', !r.on);
     if (!r.on) return;
-    $('akLink').classList.add('hidden');
     if (r.state === 'waiting') { $('akMsg').className = 'msg'; $('akMsg').textContent = 'Asked ' + ago(r.at) + '. Waiting for a Yes.'; }
-    else if (r.state === 'ready') { $('akLinkA').href = r.link; $('akLink').classList.remove('hidden'); $('akMsg').className = 'msg good'; $('akMsg').textContent = 'Approved. Open the link now: it shows only this once.'; }
+    else if (r.state === 'sent') { $('akMsg').className = 'msg good'; $('akMsg').textContent = 'Approved. Check your email for the reset link (it works for 30 minutes).'; }
     else if (r.state === 'declined') { $('akMsg').className = 'msg bad'; $('akMsg').textContent = 'Your reset was declined. Ask the owner why.'; }
-    else if (r.state === 'failed') { $('akMsg').className = 'msg bad'; $('akMsg').textContent = "Authentik didn't make your link. Ask again later."; }
+    else if (r.state === 'failed') { $('akMsg').className = 'msg bad'; $('akMsg').textContent = "Authentik didn't send your link. Ask the owner."; }
     else $('akMsg').textContent = '';
   } catch { $('akReset').classList.add('hidden'); }
 }
@@ -1088,7 +1086,7 @@ async function loadResets() {
     $('akOwner').classList.toggle('hidden', !r.on);
     $('akAsks').replaceChildren(...(r.asks.length ? r.asks.map(q => el('tr', {}, el('td', {}, q.account), el('td', {}, ago(q.at)),
       el('td', {}, el('div', { style: 'display:flex;gap:6px' },
-        el('button', { class: 'small', 'aria-label': 'Yes, make a reset link for ' + q.account, onclick: () => answerReset(q.account, true) }, 'Yes'),
+        el('button', { class: 'small', 'aria-label': 'Yes, email a reset link to ' + q.account, onclick: () => answerReset(q.account, true) }, 'Yes'),
         el('button', { class: 'quiet small', 'aria-label': 'Decline the reset for ' + q.account, onclick: () => answerReset(q.account, false) }, 'Decline'))))) :
       [el('tr', {}, el('td', { colspan: 3, class: 'hint' }, 'Nobody is waiting.'))]));
   } catch { $('akOwner').classList.add('hidden'); }

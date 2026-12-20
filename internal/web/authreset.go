@@ -2,17 +2,18 @@ package web
 
 // Authentik password resets from T.I.T.A.N. A signed-in person asks for a
 // reset of their own Authentik account; the request waits on the owner's
-// list; when an owner says Yes, T.I.T.A.N asks Authentik for a one-time
-// recovery link and shows it to that person only, once.
+// list; when an owner says Yes, T.I.T.A.N asks Authentik to email a one-time
+// recovery link to that person's own Authentik address. T.I.T.A.N never sees
+// the link.
 //
 // - Off until TITAN_AUTHENTIK_API_URL and TITAN_AUTHENTIK_API_TOKEN are set.
-//   The token is an Authentik service account whose role only has "view
-//   user" and "reset user password": it can make links, nothing else.
+//   The token is an Authentik service account with "view user" and, only on
+//   the named people's own accounts (never an admin), "reset user password"
+//   and "add user" (Authentik 2026.11 checks both for recovery).
 // - Only for the person's own account (their T.I.T.A.N name, mapped back
 //   through TITAN_AUTHENTIK_USERS). Never a tablet or other device account,
 //   never the room, never a gateway caller.
-// - Only owners (people, not devices) answer. The link is kept in memory only,
-//   handed out once, and dropped after AuthentikLinkFor.
+// - Only owners (people, not devices) answer. Asks live in memory only.
 
 import (
 	"context"
@@ -31,20 +32,20 @@ import (
 	"github.com/wizard815/titan/internal/config"
 )
 
-// AuthentikLinkFor is how long T.I.T.A.N keeps an approved link to hand out
-// (Authentik's own link runs out on its own clock too).
-const AuthentikLinkFor = 30 * time.Minute
+// AuthentikShownFor is how long the person sees "sent" or "declined".
+const AuthentikShownFor = 30 * time.Minute
 
 // AuthentikAPI makes recovery links. Zero value: off.
 type AuthentikAPI struct {
 	URL   string // https://auth.example.com
 	Token string // service account token, env only
+	Stage string // optional email stage id (TITAN_AUTHENTIK_EMAIL_STAGE); empty = Authentik's default
 }
 
 func (c AuthentikAPI) on() bool { return c.URL != "" && c.Token != "" }
 
-// RecoveryLink asks Authentik for a one-time recovery link for username.
-func (c AuthentikAPI) RecoveryLink(ctx context.Context, hc *http.Client, username string) (string, error) {
+// RecoveryEmail asks Authentik to email username a one-time recovery link.
+func (c AuthentikAPI) RecoveryEmail(ctx context.Context, hc *http.Client, username string) error {
 	base := strings.TrimRight(c.URL, "/") + "/api/v3/core/users/"
 	var list struct {
 		Results []struct {
@@ -54,26 +55,21 @@ func (c AuthentikAPI) RecoveryLink(ctx context.Context, hc *http.Client, usernam
 		} `json:"results"`
 	}
 	if err := c.call(ctx, hc, "GET", base+"?username="+url.QueryEscape(username), &list); err != nil {
-		return "", err
+		return err
 	}
 	for _, u := range list.Results {
 		if strings.EqualFold(u.Username, username) {
 			if !u.IsActive {
-				return "", errors.New("that Authentik account is turned off")
+				return errors.New("that Authentik account is turned off")
 			}
-			var out struct {
-				Link string `json:"link"`
+			q := ""
+			if c.Stage != "" {
+				q = "?email_stage=" + url.QueryEscape(c.Stage)
 			}
-			if err := c.call(ctx, hc, "POST", fmt.Sprintf("%s%d/recovery/", base, u.PK), &out); err != nil {
-				return "", err
-			}
-			if !strings.HasPrefix(out.Link, "https://") && !strings.HasPrefix(out.Link, "http://") {
-				return "", errors.New("Authentik sent no link")
-			}
-			return out.Link, nil
+			return c.call(ctx, hc, "POST", fmt.Sprintf("%s%d/recovery_email/%s", base, u.PK, q), nil)
 		}
 	}
-	return "", errors.New("no Authentik account by that name")
+	return errors.New("no Authentik account by that name")
 }
 
 func (c AuthentikAPI) call(ctx context.Context, hc *http.Client, method, u string, out any) error {
@@ -98,14 +94,16 @@ func (c AuthentikAPI) call(ctx context.Context, hc *http.Client, method, u strin
 	case resp.StatusCode >= 300:
 		return fmt.Errorf("Authentik answered %d", resp.StatusCode)
 	}
+	if out == nil || len(b) == 0 {
+		return nil
+	}
 	return json.Unmarshal(b, out)
 }
 
 type resetAsk struct {
 	Account string `json:"account"`
 	At      int64  `json:"at"`    // unix seconds
-	State   string `json:"state"` // waiting, ready, declined, failed
-	link    string
+	State   string `json:"state"` // waiting, sent, declined, failed
 	until   time.Time
 }
 
@@ -119,7 +117,7 @@ func (s *resets) get(name string) *resetAsk {
 		s.m = map[string]*resetAsk{}
 	}
 	r := s.m[name]
-	if r != nil && r.State == "ready" && time.Now().After(r.until) {
+	if r != nil && r.State != "waiting" && time.Now().After(r.until) {
 		delete(s.m, name)
 		return nil
 	}
@@ -149,8 +147,7 @@ func (a *App) resetRefused(name string) string {
 	return ""
 }
 
-// GET /api/me/authentik-reset: the state of my own request; a ready link is
-// handed out once.
+// GET /api/me/authentik-reset: the state of my own request.
 func (a *App) myResetGet(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
 	if why := a.resetRefused(u.Name); why != "" {
@@ -165,14 +162,6 @@ func (a *App) myResetGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]any{"on": true, "state": ask.State, "at": ask.At}
-	if ask.State == "ready" {
-		out["link"] = ask.link
-		out["until"] = ask.until.Unix()
-		delete(a.resetList.m, u.Name) // once
-	}
-	if ask.State == "declined" || ask.State == "failed" {
-		delete(a.resetList.m, u.Name)
-	}
 	writeJSON(w, 200, out)
 }
 
@@ -192,7 +181,7 @@ func (a *App) myResetAsk(w http.ResponseWriter, r *http.Request) {
 	a.resetList.m[u.Name] = &resetAsk{Account: u.Name, At: time.Now().Unix(), State: "waiting"}
 	a.resetList.mu.Unlock()
 	_ = a.note(r.Context(), "reset_ask", u.Name, "asks for an Authentik password reset (Owner page, Authentik resets)")
-	writeJSON(w, 200, map[string]string{"result": "Asked. When " + a.OwnerName + " says Yes, your link shows here."})
+	writeJSON(w, 200, map[string]string{"result": "Asked. When " + a.OwnerName + " says Yes, Authentik emails you a reset link."})
 }
 
 // GET /api/owner/authentik-resets: waiting requests.
@@ -235,28 +224,27 @@ func (a *App) ownerResetAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	a.resetList.mu.Unlock()
 	if !b.Yes {
-		a.setReset(name, "declined", "")
+		a.setReset(name, "declined")
 		writeJSON(w, 200, map[string]string{"result": "Declined. " + name + " will see that."})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	link, err := a.AuthentikAPI.RecoveryLink(ctx, a.HTTP, a.authentikName(name))
-	if err != nil {
+	if err := a.AuthentikAPI.RecoveryEmail(ctx, a.HTTP, a.authentikName(name)); err != nil {
 		slog.Info("authentik reset failed", "account", name, "err", err)
-		a.setReset(name, "failed", "")
-		fail(w, 502, "Authentik didn't make the link: "+err.Error()+".")
+		a.setReset(name, "failed")
+		fail(w, 502, "Authentik didn't send the link: "+err.Error()+".")
 		return
 	}
-	a.setReset(name, "ready", link)
+	a.setReset(name, "sent")
 	slog.Info("authentik reset approved", "account", name, "by", owner.Name)
-	writeJSON(w, 200, map[string]string{"result": "Done. " + name + " sees the link on their Account page for 30 minutes."})
+	writeJSON(w, 200, map[string]string{"result": "Done. Authentik emailed " + name + " a reset link (good for 30 minutes)."})
 }
 
-func (a *App) setReset(name, state, link string) {
+func (a *App) setReset(name, state string) {
 	a.resetList.mu.Lock()
 	defer a.resetList.mu.Unlock()
 	if ask := a.resetList.get(name); ask != nil {
-		ask.State, ask.link, ask.until = state, link, time.Now().Add(AuthentikLinkFor)
+		ask.State, ask.until = state, time.Now().Add(AuthentikShownFor)
 	}
 }

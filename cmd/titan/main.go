@@ -194,7 +194,7 @@ func serve(cfgPath, dataPath string, d *db.DB, a *auth.Auth) error {
 		Playbooks: book, OwnerName: env("TITAN_OWNER_LABEL", "Wizard"), Secure: os.Getenv("TITAN_SECURE_COOKIE") == "1",
 		ModelCalls:   modelCalls,
 		Authentik:    auth.Authentik{Secret: os.Getenv("TITAN_AUTHENTIK_GATE_SECRET"), Names: auth.ParseNames(os.Getenv("TITAN_AUTHENTIK_USERS")), Create: os.Getenv("TITAN_AUTHENTIK_CREATE") == "on"},
-		AuthentikAPI: web.AuthentikAPI{URL: os.Getenv("TITAN_AUTHENTIK_API_URL"), Token: os.Getenv("TITAN_AUTHENTIK_API_TOKEN")},
+		AuthentikAPI: web.AuthentikAPI{URL: os.Getenv("TITAN_AUTHENTIK_API_URL"), Token: os.Getenv("TITAN_AUTHENTIK_API_TOKEN"), Stage: os.Getenv("TITAN_AUTHENTIK_EMAIL_STAGE")},
 	}
 	if app.Devices, err = web.DevicesFromEnv(os.Environ(), os.Getenv); err != nil {
 		return err
