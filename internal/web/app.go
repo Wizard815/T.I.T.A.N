@@ -192,6 +192,9 @@ var uptimeWindows = map[string]time.Duration{"24h": 24 * time.Hour, "7d": 7 * 24
 // out reads every check of the last 30 days (about a second with 100
 // services on a month of minute checks), and a percent over a month barely
 // moves in a few minutes, so every board load and every tablet share them.
+// Each window of each service is its own index range: on 90 days of minute
+// checks for 100 services that's ~0.5 s, where one GROUP BY over every
+// service scans all keep_days of rows (~2 s).
 const uptimeEvery = 5 * time.Minute
 
 type uptimeCache struct {
@@ -225,11 +228,24 @@ func (a *App) uptimes(ctx context.Context) (map[string]map[string]float64, error
 
 func (a *App) readUptimes(ctx context.Context) (map[string]map[string]float64, error) {
 	now := time.Now()
+	keys := make([]string, 0, len(uptimeWindows))
+	since := make([]time.Time, 0, len(uptimeWindows))
 	m := map[string]map[string]float64{}
-	var err error
 	for k, d := range uptimeWindows {
-		if m[k], err = a.DB.UptimeAll(ctx, now.Add(-d)); err != nil {
-			break
+		keys, since = append(keys, k), append(since, now.Add(-d))
+		m[k] = map[string]float64{}
+	}
+	var err error
+services:
+	for _, s := range a.Runner.Services() {
+		for i, k := range keys {
+			var up float64
+			if up, err = a.DB.Uptime(ctx, s.ID, since[i]); err != nil {
+				break services
+			}
+			if up >= 0 {
+				m[k][s.ID] = up
+			}
 		}
 	}
 	a.upCache.Lock()
