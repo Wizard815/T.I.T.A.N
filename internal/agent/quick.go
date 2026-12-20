@@ -29,7 +29,7 @@ func (a *Agent) quickStatus(ctx context.Context, u User, text string) (Turn, boo
 	if a.Tools == nil || len(t) > 80 || !statusQuestion.MatchString(t) || fixWords.MatchString(t) || screen.MatchString(t) || riskyWords.MatchString(t) {
 		return Turn{}, false
 	}
-	named := a.Tools.Named(u, t)
+	named := listedFirst(a.Tools.Named(u, t))
 	if len(named) != 1 {
 		return Turn{}, false
 	}
@@ -70,6 +70,55 @@ func (a *Agent) quickStatus(ctx context.Context, u User, text string) (Turn, boo
 			Calls:   []string{"status (quick)"}, asked: t}, true
 	}
 	return Turn{}, false
+}
+
+// listedFirst keeps only the listed services when a message names one
+// listed service and some found containers too ("mealie" names the Mealie
+// service and its database container).
+func listedFirst(named []string) []string {
+	var listed []string
+	for _, id := range named {
+		if !strings.HasPrefix(id, "docker-") {
+			listed = append(listed, id)
+		}
+	}
+	if len(listed) == 1 {
+		return listed
+	}
+	return named
+}
+
+// problemWords: the person says something is wrong, or asks for a fix.
+var problemWords = regexp.MustCompile(`(?i)\b(down|broken|broke|dead|offline|crash(ed|ing|es)?|stuck|stale|frozen|hung|slow|lagg(y|ing)|errors?|fail(s|ed|ing)?|fix|restart|start|reboot|(re)?sync|kick)\b|won'?t|can'?t|isn'?t|doesn'?t|not (working|loading|opening|responding|up)|\bkeeps? `)
+
+// unasked says why a fix on a service that is up wasn't asked for, or ""
+// when it may be offered. "is mealie up?" about a Mealie that is up asks
+// for nothing: no fix is offered, whatever the helper thinks. A service
+// that is up but not working for them ("mealie won't load") may get one.
+func (a *Agent) unasked(ctx context.Context, u User, asked, svc string) string {
+	st, err := a.Tools.Status(ctx, u)
+	if err != nil {
+		return ""
+	}
+	var rows []struct {
+		ID     string `json:"id"`
+		Name   string `json:"name"`
+		Status string `json:"status"`
+		Warn   bool   `json:"needs_a_look"`
+	}
+	if json.Unmarshal([]byte(st), &rows) != nil {
+		return ""
+	}
+	for _, r := range rows {
+		if r.ID != svc || r.Status != "up" || r.Warn {
+			continue
+		}
+		t := strings.TrimSpace(asked)
+		if (statusQuestion.MatchString(t) && !fixWords.MatchString(t)) || !problemWords.MatchString(t) {
+			return "Not offered: " + r.Name + " is up and they didn't say anything is wrong with it. Tell them it's up; offer nothing."
+		}
+	}
+	return ""
 }
 
 func statusLine(name, status string, warn bool, detail, cause, owner string, plain bool) string {

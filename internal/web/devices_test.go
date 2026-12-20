@@ -407,3 +407,33 @@ func TestTitan_StatusQuestionsSkipTheModels(t *testing.T) {
 		t.Fatal("a fix ask goes through the guard")
 	}
 }
+
+func TestTitan_NoFixOfferedForAServiceThatIsUp(t *testing.T) {
+	w := newWorld(t)
+	withDevices(t, w)
+	w.argos.reply = func(model string, body map[string]any) (int, map[string]any) {
+		if model == "guard-m" {
+			return 200, text(`{"verdict":"allow","reason":"ok"}`)
+		}
+		out, isTool := lastTool(body)
+		switch {
+		case !isTool:
+			return 200, toolCall("propose_fix", `{"service":"faith","action":"restart_service"}`)
+		case strings.Contains(out, "Not offered"):
+			return 200, text("FAITH is up.")
+		}
+		return 200, text("I have offered to restart FAITH; press Yes.")
+	}
+	// FAITH is up: asking about it offers nothing, even when the model tries.
+	for _, ask := range []string{"tell me about faith", "is faith up? just wondering what it does"} {
+		_, res := w.api(familyKey, "POST", "/api/v1/ask", map[string]string{"message": ask})
+		if props := res["proposals"].([]any); len(props) != 0 {
+			t.Fatalf("%q: no fix for a service that is up: %v", ask, res)
+		}
+	}
+	// Up but not working for them: the fix may be offered.
+	_, res := w.api(familyKey, "POST", "/api/v1/ask", map[string]string{"message": "faith won't answer me, can you restart it?"})
+	if props := res["proposals"].([]any); len(props) != 1 {
+		t.Fatalf("a reported problem may get its fix: %v", res)
+	}
+}

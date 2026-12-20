@@ -484,6 +484,9 @@ func (a *Agent) call(ctx context.Context, u User, c ToolCall, t *Turn) string {
 		if named := a.Tools.Named(u, t.asked); len(named) > 0 && !slices.Contains(named, svc) {
 			return "Not offered: they asked about " + strings.Join(named, ", ") + ", not " + args.Service + ". Only offer fixes for what they asked about."
 		}
+		if why := a.unasked(ctx, u, t.asked, svc); why != "" {
+			return why
+		}
 		p, err := a.Tools.Propose(ctx, u, args.Service, args.Action)
 		if err != nil {
 			return "Not allowed: " + err.Error()

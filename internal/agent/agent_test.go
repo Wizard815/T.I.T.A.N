@@ -106,3 +106,12 @@ func TestTitan_StatusQuestionShapes(t *testing.T) {
 		}
 	}
 }
+
+func TestTitan_ListedServiceWinsOverFoundContainers(t *testing.T) {
+	if got := listedFirst([]string{"mealie", "docker-mealie-db"}); len(got) != 1 || got[0] != "mealie" {
+		t.Fatalf("got %v", got)
+	}
+	if got := listedFirst([]string{"plex", "jellyfin"}); len(got) != 2 {
+		t.Fatalf("two listed services stay two: %v", got)
+	}
+}
