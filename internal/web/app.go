@@ -163,7 +163,7 @@ type Card struct {
 	Group     string             `json:"group"`
 	About     string             `json:"about,omitempty"`
 	Personal  bool               `json:"personal,omitempty"`
-	Status    string             `json:"status"`         // up | down | pending
+	Status    string             `json:"status"`         // up | down | pending | parked (down, but on down_ok)
 	Warn      bool               `json:"warn,omitempty"` // up, but a deep check says it needs a look
 	Detail    string             `json:"detail"`
 	CheckedAt int64              `json:"checked_at,omitempty"`
@@ -331,6 +331,10 @@ func (a *App) Board(ctx context.Context, u agent.User) ([]Card, error) {
 			c.Warn = last.OK && last.Warn
 			if !last.OK {
 				c.Cause = a.Runner.Cause(s)
+			}
+			if !last.OK && a.Cfg != nil && a.Cfg.IsDownOK(s) {
+				// down_ok: still listed, but parked, so it isn't counted as down.
+				c.Status, c.Cause = "parked", ""
 			}
 		}
 		for k := range uptimeWindows {

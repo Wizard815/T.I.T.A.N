@@ -524,6 +524,7 @@ func (a *App) glance(w http.ResponseWriter, r *http.Request) {
 		Up       int    `json:"up"`
 		Down     int    `json:"down"`
 		Pending  int    `json:"pending"`
+		Parked   int    `json:"parked"`
 		Notes    int    `json:"notes"`
 		Every    int    `json:"every"`
 		DownList []down `json:"down_list"`
@@ -538,6 +539,8 @@ func (a *App) glance(w http.ResponseWriter, r *http.Request) {
 			if len(out.DownList) < 6 {
 				out.DownList = append(out.DownList, down{Name: c.Name, Detail: c.Detail, Cause: c.Cause})
 			}
+		case "parked":
+			out.Parked++
 		default:
 			out.Pending++
 		}
