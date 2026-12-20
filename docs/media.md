@@ -68,6 +68,14 @@ the Approve/Decline buttons don't show then. The ask is still made as the
 Family account, so Seerr's own history says where it came from. If the
 approve step fails, the page says so and the ask waits in Seerr.
 
+Each auto-approved ask also lands in the owner's inbox (and ntfy) as
+"<who> asked for it and it's approved". On a computer, an owner's Requests
+page shows **Family requests to check**: **Keep** just clears it; **Remove**
+deletes the request and Seerr's media record as `approve_as`, so the title
+reads as not requested again. If Radarr or Sonarr already started, remove it
+there too. Tablets never see or answer this list, even with the owner role.
+Request is one tap: there is no "are you sure" step any more.
+
 ## On a tablet (Home Assistant)
 
 One Webpage card in its own view (panel mode fills the screen). The page has its own Plex and Requests buttons, so one tab is enough; open `/requests` instead to start on Requests:

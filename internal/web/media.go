@@ -40,6 +40,8 @@ type mediaCache struct {
 	vals   map[string]cached
 	asks   map[string][]time.Time // account -> when it asked, last hour
 	titles map[string]seerrTitle  // "movie/123" -> title and poster
+	// reviewMu guards the owner's check list (settings media.review).
+	reviewMu sync.Mutex
 }
 
 type cached struct {
@@ -1002,7 +1004,10 @@ func (a *App) requestsAsk(w http.ResponseWriter, r *http.Request) {
 		body["seasons"] = "all"
 	}
 	var made struct {
-		ID int `json:"id"`
+		ID    int `json:"id"`
+		Media struct {
+			ID int `json:"id"`
+		} `json:"media"`
 	}
 	if err := a.seerr(r.Context(), "POST", "/api/v1/request", body, &made); err != nil {
 		if a.media().Requests.PerHour > 0 {
@@ -1025,7 +1030,8 @@ func (a *App) requestsAsk(w http.ResponseWriter, r *http.Request) {
 			slog.Warn("media request auto-approve failed", "request", made.ID, "err", err)
 			says = t.Title + " is asked for, but approving it didn't work (" + err.Error() + "), so it waits for a yes in Seerr."
 		} else {
-			says = t.Title + " is approved and on its way. It shows below as Coming, then On Plex."
+			says = t.Title + " is on its way. It shows below as Coming, then On Plex."
+			a.addReview(r.Context(), Review{RequestID: made.ID, MediaID: made.Media.ID, Kind: b.Kind, Title: t.Title, Year: t.Year, Poster: t.Poster, By: u.Name, At: time.Now().Unix()})
 		}
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "title": t.Title, "says": says})
@@ -1123,4 +1129,144 @@ func (a *App) servePlexPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'"+a.frameAncestors())
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Write(mediaPage)
+}
+
+// ---- the owner's check of auto-approved asks ----
+//
+// With auto_approve, each Family ask is approved at once and lands in the
+// owner's inbox (and ntfy). On the Requests page the owner keeps it, or
+// removes it: the request and Seerr's record of the title go, so the title
+// is back to not asked for.
+
+// Review is one auto-approved ask waiting for the owner's Keep or Remove.
+type Review struct {
+	RequestID int    `json:"request_id"`
+	MediaID   int    `json:"media_id"`
+	Kind      string `json:"kind"`
+	Title     string `json:"title"`
+	Year      string `json:"year,omitempty"`
+	Poster    string `json:"poster,omitempty"`
+	By        string `json:"by"`
+	At        int64  `json:"at"`
+}
+
+const settingReview = "media.review"
+
+func (a *App) reviews(ctx context.Context) []Review {
+	v, ok, err := a.DB.Setting(ctx, settingReview)
+	if err != nil || !ok {
+		return nil
+	}
+	var out []Review
+	json.Unmarshal([]byte(v), &out)
+	return out
+}
+
+func (a *App) saveReviews(ctx context.Context, l []Review) {
+	if l == nil {
+		l = []Review{}
+	}
+	v, _ := json.Marshal(l)
+	if err := a.DB.SetSetting(ctx, settingReview, string(v)); err != nil {
+		slog.Warn("media review list not saved", "err", err)
+	}
+}
+
+func reviewTag(id int) string { return fmt.Sprintf("(request #%d)", id) }
+
+func (a *App) addReview(ctx context.Context, rv Review) {
+	c := a.mediaCache()
+	c.reviewMu.Lock()
+	l := append(a.reviews(ctx), rv)
+	if len(l) > 200 {
+		l = l[len(l)-200:]
+	}
+	a.saveReviews(ctx, l)
+	c.reviewMu.Unlock()
+	name := rv.Title
+	if rv.Year != "" {
+		name += " (" + rv.Year + ")"
+	}
+	a.note(ctx, "plex_request", name, fmt.Sprintf("%s asked for it and it's approved. Keep or remove it on the Requests page %s.", rv.By, reviewTag(rv.RequestID)))
+}
+
+// reviewList: GET /api/owner/media/review
+func (a *App) reviewList(w http.ResponseWriter, r *http.Request) {
+	if a.Devices.Is(userFrom(r).Name) {
+		fail(w, 403, "Tablets can't keep or remove requests. Sign in as yourself.")
+		return
+	}
+	l := a.reviews(r.Context())
+	if l == nil {
+		l = []Review{}
+	}
+	sort.SliceStable(l, func(i, j int) bool { return l[i].At > l[j].At })
+	writeJSON(w, 200, map[string]any{"review": l})
+}
+
+// reviewAnswer: POST /api/owner/media/review/{id} {keep: bool}
+func (a *App) reviewAnswer(w http.ResponseWriter, r *http.Request) {
+	if a.Devices.Is(userFrom(r).Name) {
+		fail(w, 403, "Tablets can't keep or remove requests. Sign in as yourself.")
+		return
+	}
+	m := a.media()
+	if m == nil || m.Requests == nil {
+		fail(w, 404, "Requests aren't set up.")
+		return
+	}
+	id, _ := strconv.Atoi(r.PathValue("id"))
+	var b struct {
+		Keep *bool `json:"keep"`
+	}
+	if readJSON(r, &b) != nil || b.Keep == nil {
+		fail(w, 400, "Send keep: true or false.")
+		return
+	}
+	c := a.mediaCache()
+	c.reviewMu.Lock()
+	defer c.reviewMu.Unlock()
+	l := a.reviews(r.Context())
+	at := -1
+	for i, rv := range l {
+		if rv.RequestID == id {
+			at = i
+		}
+	}
+	if at < 0 {
+		fail(w, 404, "That request isn't waiting to be checked any more.")
+		return
+	}
+	rv := l[at]
+	says := rv.Title + " is kept."
+	if !*b.Keep {
+		// The request, then Seerr's record of the title (so it reads as not
+		// asked for again). A request Seerr already lost is fine.
+		if err := a.seerrAs(r.Context(), m.Requests.ApproveAs, "DELETE", fmt.Sprintf("/api/v1/request/%d", id), nil, nil); err != nil {
+			if se, ok := err.(*seerrError); !ok || se.Code != 404 {
+				seerrFail(w, err)
+				return
+			}
+		}
+		if rv.MediaID > 0 {
+			if err := a.seerrAs(r.Context(), m.Requests.ApproveAs, "DELETE", fmt.Sprintf("/api/v1/media/%d", rv.MediaID), nil, nil); err != nil {
+				slog.Warn("media record not cleared", "media", rv.MediaID, "err", err)
+			}
+		}
+		says = rv.Title + " is removed. It can be asked for again. If it already started downloading, remove it in Radarr or Sonarr too."
+	}
+	a.saveReviews(r.Context(), append(l[:at:at], l[at+1:]...))
+	if notes, err := a.DB.Notes(r.Context()); err == nil {
+		for _, n := range notes {
+			if n.Kind == "plex_request" && strings.Contains(n.Text, reviewTag(id)) {
+				a.DB.DoneNote(r.Context(), n.ID)
+			}
+		}
+	}
+	verb := "keep"
+	if !*b.Keep {
+		verb = "remove"
+	}
+	slog.Info("media request checked", "by", userFrom(r).Name, "request", id, "answer", verb)
+	writeJSON(w, 200, map[string]any{"ok": true, "says": says})
 }

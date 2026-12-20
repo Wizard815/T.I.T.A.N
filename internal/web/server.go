@@ -65,6 +65,8 @@ func (a *App) Handler() http.Handler {
 	m.Handle("GET /api/media/requests", a.signedIn("", a.requestsList))
 	m.Handle("POST /api/media/requests", a.signedIn("", a.requestsAsk))
 	m.Handle("POST /api/media/requests/{id}/answer", a.signedIn("", a.requestsAnswer))
+	m.Handle("GET /api/owner/media/review", a.signedIn(config.Owner, a.reviewList))
+	m.Handle("POST /api/owner/media/review/{id}", a.signedIn(config.Owner, a.reviewAnswer))
 	m.Handle("GET /api/owner/media/approvers", a.signedIn(config.Owner, a.approversGet))
 	m.Handle("PUT /api/owner/media/approvers", a.signedIn(config.Owner, a.approversPut))
 	m.Handle("GET /api/media/seerr-img", a.signedIn("", a.seerrImage))
