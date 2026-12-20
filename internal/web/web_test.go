@@ -1654,3 +1654,33 @@ func TestTitan_TriageIsShortAndOnlyWhenThereIsAFix(t *testing.T) {
 		t.Fatalf("owner not told: %+v", ups)
 	}
 }
+
+// The board's uptime numbers come from one grouped read for every service,
+// kept for uptimeEvery, and match the one-service Uptime.
+func TestTitan_BoardUptimeIsWorkedOutOnceForAll(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	now := time.Now()
+	for i, ok := range []bool{true, true, true, false} {
+		w.app.DB.AddResult(ctx, "plex", db.Result{At: now.Add(-time.Duration(i+2) * 24 * time.Hour).Unix(), OK: ok})
+	}
+	w.app.upCache.Lock()
+	w.app.upCache.m = nil
+	w.app.upCache.Unlock()
+	owner := w.login("wizard").board()
+	for k, d := range uptimeWindows {
+		want, _ := w.app.DB.Uptime(ctx, "plex", now.Add(-d))
+		if want >= 0 {
+			want = float64(int(want*1000+0.5)) / 10
+		}
+		if got := owner["plex"]["uptime"].(map[string]any)[k].(float64); got != want {
+			t.Fatalf("plex %s uptime: board %v, Uptime %v", k, got, want)
+		}
+	}
+	// A new check doesn't re-read a month of checks on every load.
+	w.app.DB.AddResult(ctx, "plex", db.Result{At: now.Add(-3 * 24 * time.Hour).Unix(), OK: false})
+	again := w.login("wizard").board()
+	if a, b := owner["plex"]["uptime"].(map[string]any)["30d"], again["plex"]["uptime"].(map[string]any)["30d"]; a != b {
+		t.Fatalf("uptime should be kept for %v: %v then %v", uptimeEvery, a, b)
+	}
+}

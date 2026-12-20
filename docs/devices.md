@@ -51,6 +51,15 @@ The part after `#` is never sent to the server, so the key stays out of
 logs. In Home Assistant this is a Webpage card. The key then sits in the
 dashboard's config, so keep that dashboard's editing to admins.
 
+The page has two layouts. Tablets (device keys) and touchscreens get the
+**touch layout**: FAITH's dark kiosk colours, big buttons, a status strip
+("All good" or "2 down"), quick-question buttons, fixes as big Yes/No
+buttons, and both chats always on screen. Landscape puts the chats on the
+left and the board as tiles on the right; portrait puts the chats on top.
+Computers keep the computer layout. The **Touch layout / Computer layout**
+button switches, and the tablet remembers it. `?ui=touch` or `?ui=desktop`
+in the link forces one (`https://titan.example.com/?ui=touch#device=<key>`).
+
 On a tablet the page shows:
 
 - both chats at once, even upright: the chat with T.I.T.A.N, with what

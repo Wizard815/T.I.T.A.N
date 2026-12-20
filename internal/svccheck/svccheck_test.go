@@ -205,3 +205,14 @@ func TestTitan_CheckLimitAndWorse(t *testing.T) {
 		t.Fatal(string(b))
 	}
 }
+
+func TestTitan_CheckHomeAssistantCamerasUpReadsFine(t *testing.T) {
+	s := fake(t, "Authorization", "Bearer tok", map[string]any{
+		"/api/config": map[string]any{"version": "2026.11.3", "state": "RUNNING"},
+		"/api/states": []any{st("camera.garage", "idle"), st("camera.door", "streaming")},
+	})
+	r := HomeAssistant{URL: s.URL, Token: "tok"}.Check(context.Background(), s.Client())
+	if !strings.Contains(r.Summary, "all 2 cameras up") || strings.Contains(r.Summary, "down") {
+		t.Fatalf("no camera down should not read like a problem: %s", r.Summary)
+	}
+}

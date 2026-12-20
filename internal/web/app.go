@@ -86,6 +86,7 @@ type App struct {
 	healed    map[string]time.Time // service id -> when T.I.T.A.N last looked at it by itself
 	upAt      map[string]time.Time // service id -> when the board last saw it come back
 	room      room
+	upCache   uptimeCache // the board's uptime numbers, see uptimes
 }
 
 var labels = map[string]string{
@@ -185,6 +186,78 @@ type ActionView struct {
 	Label  string `json:"label"`
 }
 
+var uptimeWindows = map[string]time.Duration{"24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour, "30d": 30 * 24 * time.Hour}
+
+// uptimeEvery is how long the board's uptime numbers are kept. Working them
+// out reads every check of the last 30 days (about a second with 100
+// services on a month of minute checks), and a percent over a month barely
+// moves in a few minutes, so every board load and every tablet share them.
+// Each window of each service is its own index range: on 90 days of minute
+// checks for 100 services that's ~0.5 s, where one GROUP BY over every
+// service scans all keep_days of rows (~2 s).
+const uptimeEvery = 5 * time.Minute
+
+type uptimeCache struct {
+	sync.Mutex
+	at      time.Time
+	m       map[string]map[string]float64
+	working bool
+}
+
+// uptimes gives the kept numbers. Once they're old, the next load still gets
+// them at once while one fresh read runs in the background; only the very
+// first load waits.
+func (a *App) uptimes(ctx context.Context) (map[string]map[string]float64, error) {
+	a.upCache.Lock()
+	m, stale := a.upCache.m, time.Since(a.upCache.at) >= uptimeEvery
+	if m != nil {
+		if stale && !a.upCache.working {
+			a.upCache.working = true
+			a.wg.Add(1)
+			go func() {
+				defer a.wg.Done()
+				a.readUptimes(context.Background())
+			}()
+		}
+		a.upCache.Unlock()
+		return m, nil
+	}
+	a.upCache.Unlock()
+	return a.readUptimes(ctx)
+}
+
+func (a *App) readUptimes(ctx context.Context) (map[string]map[string]float64, error) {
+	now := time.Now()
+	keys := make([]string, 0, len(uptimeWindows))
+	since := make([]time.Time, 0, len(uptimeWindows))
+	m := map[string]map[string]float64{}
+	for k, d := range uptimeWindows {
+		keys, since = append(keys, k), append(since, now.Add(-d))
+		m[k] = map[string]float64{}
+	}
+	var err error
+services:
+	for _, s := range a.Runner.Services() {
+		for i, k := range keys {
+			var up float64
+			if up, err = a.DB.Uptime(ctx, s.ID, since[i]); err != nil {
+				break services
+			}
+			if up >= 0 {
+				m[k][s.ID] = up
+			}
+		}
+	}
+	a.upCache.Lock()
+	defer a.upCache.Unlock()
+	a.upCache.working = false
+	if err != nil {
+		return nil, err
+	}
+	a.upCache.at, a.upCache.m = now, m
+	return m, nil
+}
+
 func (a *App) Board(ctx context.Context, u agent.User) ([]Card, error) {
 	now := time.Now()
 	counts, err := a.DB.UpdatesSince(ctx, now.Add(-24*time.Hour))
@@ -196,6 +269,10 @@ func (a *App) Board(ctx context.Context, u agent.User) ([]Card, error) {
 		return nil, err
 	}
 	quiets, err := a.DB.Quiets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ups, err := a.uptimes(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -254,12 +331,11 @@ func (a *App) Board(ctx context.Context, u agent.User) ([]Card, error) {
 				c.Cause = a.Runner.Cause(s)
 			}
 		}
-		for k, d := range map[string]time.Duration{"24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour, "30d": 30 * 24 * time.Hour} {
-			up, err := a.DB.Uptime(ctx, s.ID, now.Add(-d))
-			if err != nil {
-				return nil, err
-			}
-			if up >= 0 {
+		for k := range uptimeWindows {
+			up, ok := ups[k][s.ID]
+			if !ok {
+				up = -1
+			} else {
 				up = float64(int(up*1000+0.5)) / 10
 			}
 			c.Uptime[k] = up
