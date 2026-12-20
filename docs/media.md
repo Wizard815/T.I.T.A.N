@@ -38,6 +38,7 @@ ever reaches the tablet.
        seerr_user: 7         # the Family account's Seerr id
        per_hour: 5           # asks per T.I.T.A.N account (each tablet) per hour; off = no limit
        # approve_as: 1       # the Seerr user that approves (needs Manage Requests); 1 = Seerr's admin
+       # auto_approve: true  # approve every ask right away; no approvers, no buttons
    ```
 
 4. Restart T.I.T.A.N. The board's menu gets **Plex** and **Requests** links
@@ -60,6 +61,12 @@ account's asks that are still waiting, and nothing else: T.I.T.A.N checks in
 Seerr that the request came from `seerr_user` and is still waiting, then
 answers it as `approve_as`. A tablet never approves unless it has the owner
 role (the Household tablet), and never changes the list.
+
+With `auto_approve: true`, T.I.T.A.N approves each ask in Seerr as
+`approve_as` right after making it, so nothing waits. The approvers list and
+the Approve/Decline buttons don't show then. The ask is still made as the
+Family account, so Seerr's own history says where it came from. If the
+approve step fails, the page says so and the ask waits in Seerr.
 
 ## On a tablet (Home Assistant)
 

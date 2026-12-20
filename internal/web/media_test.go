@@ -94,7 +94,7 @@ func (f *fakeMedia) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.asks = append(f.asks, b)
 		w.WriteHeader(201)
-		io.WriteString(w, `{}`)
+		io.WriteString(w, `{"id":`+strconv.Itoa(40+len(f.asks))+`}`)
 	case r.URL.Path == "/seerr/api/v1/request":
 		if r.URL.Query().Get("requestedBy") != "7" {
 			w.WriteHeader(400)
@@ -426,5 +426,23 @@ func TestTitan_PopularShowsFiftyAndPostersFallBackToTMDB(t *testing.T) {
 	}
 	if len(gotKey) != 1 || gotKey[0] != "" {
 		t.Fatalf("the Seerr key went to TMDB: %v", gotKey)
+	}
+}
+
+func TestTitan_AutoApproveApprovesEachAsk(t *testing.T) {
+	w, f := mediaWorld(t)
+	w.app.Cfg.Media.Requests.AutoApprove = true
+	sam := w.login("sam")
+	code, b := sam.do("POST", "/api/media/requests", map[string]any{"kind": "movie", "id": 5})
+	if code != 200 || !strings.Contains(str(b["says"]), "approved") {
+		t.Fatalf("ask: %d %v", code, b)
+	}
+	if _, l := w.login("wizard").do("GET", "/api/media/requests", nil); l["can_answer"] != false || l["auto_approve"] != true {
+		t.Fatalf("no buttons when auto: %v", l)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if strings.Join(f.answers, ",") != "41 approve as 1" {
+		t.Fatalf("answers: %v", f.answers)
 	}
 }

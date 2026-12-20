@@ -385,7 +385,7 @@ function showView(name) {
   const v = views[name];
   if (name === 'plex') { loadPlex(); v.timer = setInterval(loadPlex, 30000); }
   else {
-    if (!v.loaded) { search(''); v.loaded = true; if (me.role === 'owner') { $('approversBox').classList.remove('hidden'); loadApprovers(); } }
+    if (!v.loaded) { search(''); v.loaded = true; if (me.role === 'owner' && !me.auto_approve) { $('approversBox').classList.remove('hidden'); loadApprovers(); } }
     loadAsked(); v.timer = setInterval(loadAsked, 60000);
   }
 }

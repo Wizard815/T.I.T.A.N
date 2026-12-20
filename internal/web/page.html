@@ -1099,10 +1099,11 @@ async function start() {
   $('quietAll').classList.toggle('hidden', me.role !== 'owner');
   $('srv').classList.toggle('hidden', !me.server_view);
   try { $('srv').open = localStorage.getItem('titan.srv') !== '0'; } catch {}
-  if (me.faith_url) { $('faith').href = me.faith_url; $('faith').classList.remove('hidden'); } else $('faith').classList.add('hidden');
+  // On a tablet these are tabs of its own board already, so no links here.
+  if (me.faith_url && !me.device) { $('faith').href = me.faith_url; $('faith').classList.remove('hidden'); } else $('faith').classList.add('hidden');
   $('accountTab').classList.toggle('hidden', !!me.device);
-  $('plexLink').classList.toggle('hidden', !me.plex);
-  $('reqLink').classList.toggle('hidden', !me.requests);
+  $('plexLink').classList.toggle('hidden', !me.plex || !!me.device);
+  $('reqLink').classList.toggle('hidden', !me.requests || !!me.device);
   pickUI();
   $('chatWho').textContent = me.device ? 'everyone at this tablet sees this' : 'only you see this';
   const picks = me.device ? [] : (me.devices || []);

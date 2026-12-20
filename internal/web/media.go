@@ -940,7 +940,8 @@ func (a *App) requestsList(w http.ResponseWriter, r *http.Request) {
 	}
 	u := userFrom(r)
 	used, left := a.asksLeft(u.Name, false)
-	writeJSON(w, 200, map[string]any{"requests": rows, "asked_this_hour": used, "left_this_hour": left, "can_answer": a.approver(u)})
+	auto := a.media().Requests.AutoApprove
+	writeJSON(w, 200, map[string]any{"requests": rows, "asked_this_hour": used, "left_this_hour": left, "can_answer": a.approver(u) && !auto, "auto_approve": auto})
 }
 
 // asksLeft counts this account's asks in the last hour; take uses one.
@@ -1000,7 +1001,10 @@ func (a *App) requestsAsk(w http.ResponseWriter, r *http.Request) {
 	if b.Kind == "tv" {
 		body["seasons"] = "all"
 	}
-	if err := a.seerr(r.Context(), "POST", "/api/v1/request", body, nil); err != nil {
+	var made struct {
+		ID int `json:"id"`
+	}
+	if err := a.seerr(r.Context(), "POST", "/api/v1/request", body, &made); err != nil {
 		if a.media().Requests.PerHour > 0 {
 			a.giveBackAsk(u.Name)
 		}
@@ -1013,7 +1017,18 @@ func (a *App) requestsAsk(w http.ResponseWriter, r *http.Request) {
 	}
 	t := a.seerrTitle(r.Context(), b.Kind, b.ID)
 	slog.Info("media request", "by", u.Name, "kind", b.Kind, "tmdb", b.ID)
-	writeJSON(w, 200, map[string]any{"ok": true, "title": t.Title, "says": t.Title + " is asked for. " + a.OwnerName + " says yes or no in Seerr; it shows below when it's coming."})
+	says := t.Title + " is asked for. It waits for a yes; it shows below when it's coming."
+	if m := a.media().Requests; m.AutoApprove {
+		if made.ID < 1 {
+			says = t.Title + " is asked for, but Seerr didn't say which request it made, so it waits for a yes in Seerr."
+		} else if err := a.seerrAs(r.Context(), m.ApproveAs, "POST", fmt.Sprintf("/api/v1/request/%d/approve", made.ID), nil, nil); err != nil {
+			slog.Warn("media request auto-approve failed", "request", made.ID, "err", err)
+			says = t.Title + " is asked for, but approving it didn't work (" + err.Error() + "), so it waits for a yes in Seerr."
+		} else {
+			says = t.Title + " is approved and on its way. It shows below as Coming, then On Plex."
+		}
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "title": t.Title, "says": says})
 }
 
 // requestsAnswer: POST /api/media/requests/{id}/answer {yes}. Only an
