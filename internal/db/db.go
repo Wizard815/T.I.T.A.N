@@ -428,6 +428,28 @@ func (d *DB) Uptime(ctx context.Context, service string, since time.Time) (float
 	return float64(good.Int64) / float64(total.Int64), nil
 }
 
+// UptimeAll is Uptime for every service at once: one pass over the index
+// instead of one per service. Services with no checks since t are missing.
+func (d *DB) UptimeAll(ctx context.Context, since time.Time) (map[string]float64, error) {
+	rows, err := d.QueryContext(ctx, `SELECT service, count(*), sum(ok) FROM results WHERE at >= ? GROUP BY service`, since.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]float64{}
+	for rows.Next() {
+		var svc string
+		var total, good int64
+		if err := rows.Scan(&svc, &total, &good); err != nil {
+			return nil, err
+		}
+		if total > 0 {
+			out[svc] = float64(good) / float64(total)
+		}
+	}
+	return out, rows.Err()
+}
+
 // Prune drops results older than keep.
 func (d *DB) Prune(ctx context.Context, keep time.Duration) error {
 	_, err := d.ExecContext(ctx, `DELETE FROM results WHERE at < ?`, time.Now().Add(-keep).Unix())
