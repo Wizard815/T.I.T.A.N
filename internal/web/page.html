@@ -119,6 +119,7 @@
   .group { margin:0 0 14px; }
   .group > summary, .more-up > summary { cursor:pointer; margin:0 0 4px; font-size:.75rem; color:var(--muted); text-transform:uppercase; letter-spacing:.1em; display:flex; gap:8px; min-height:28px; align-items:center; }
   .group > summary span { text-transform:none; letter-spacing:0; }
+  .group > summary .tog { margin-left:auto; color:var(--accent); font-size:.8rem; }
   .more-up { margin:6px 0 0 12px; } .more-up > summary { text-transform:none; letter-spacing:0; }
   .rows { border:1px solid var(--line); border-radius:8px; background:var(--card); }
   .row { display:grid; grid-template-columns:72px minmax(0,1.3fr) minmax(140px,1fr) 42px auto; gap:8px; align-items:center; padding:6px 10px; border-top:1px solid var(--line); }
@@ -215,6 +216,8 @@
   body.touch .strip { display:flex; }
   body.touch .chips { display:flex; }
   body.touch .group > summary { min-height:48px; font-size:.85rem; }
+  body.touch .group:not([open]) > summary { padding:0 14px; border:1px solid var(--line); border-radius:12px; background:var(--card); }
+  body.touch .group > summary .tog { font-size:.95rem; font-weight:600; }
   body.touch .rows { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:10px; border:0; background:none; }
   body.touch .row { display:flex; flex-direction:column; align-items:stretch; gap:8px; padding:12px; border:1px solid var(--line); border-left:6px solid var(--good); border-radius:12px; background:var(--card); }
   body.touch .row:first-child { border-top:1px solid var(--line); }
@@ -500,10 +503,14 @@ async function loadBoard() {
     const bad = list.filter(c => !fineCard(c)).length;
     // A big group that's all fine folds up, so 100 containers don't bury what's broken.
     const fold = !bad && list.length > 6;
-    const head = el('summary', {}, g, el('span', {}, bad ? bad + ' need attention' : 'all good · ' + list.length));
+    // The fold says so in words: a closed group must never read as empty.
+    const tog = el('span', { class: 'tog' });
+    const head = el('summary', {}, g, el('span', {}, bad ? bad + ' need attention' : 'all good · ' + list.length), tog);
     const d = el('details', { class: 'group' }, head);
     if (!fold || openGroups.has(g)) d.open = true;
-    d.addEventListener('toggle', () => { if (d.open) openGroups.add(g); else openGroups.delete(g); });
+    const label = () => { tog.textContent = d.open ? '▾ hide' : '▸ ' + list.length + ' running · tap to show'; };
+    label();
+    d.addEventListener('toggle', () => { if (d.open) openGroups.add(g); else openGroups.delete(g); label(); });
     if (bad) {
       d.append(el('div', { class: 'rows' }, ...list.filter(c => !fineCard(c)).map(row)));
       const fine = list.filter(fineCard);
