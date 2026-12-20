@@ -5,6 +5,8 @@ package auth
 // plus a shared secret, X-Authentik-Gate, that only the proxy knows. Headers
 // without the right secret are ignored, so another container can't pose as the
 // proxy. The account's T.I.T.A.N role is used as it is: Authentik never raises it.
+// The person's Authentik group must reach that role (Ceiling), or nothing opens:
+// taking someone out of a group takes their T.I.T.A.N sign-in away too.
 
 import (
 	"context"
@@ -30,6 +32,32 @@ func ParseNames(v string) map[string]string {
 		}
 	}
 	return m
+}
+
+// tiers maps Authentik groups to the highest T.I.T.A.N role they can open.
+// The house tiers (shared with Cloudflare Access) and FAITH's old role groups.
+var tiers = map[string]string{
+	"admin": "owner", "household": "family", "family": "family", "parent": "family",
+	"kid-pro": "family", "kid-lite": "family", "friends": "friend", "guests": "friend",
+}
+
+var tierRank = map[string]int{"friend": 1, "family": 2, "owner": 3}
+
+// Ceiling is the highest T.I.T.A.N role the request's Authentik groups open
+// ("" when none of them is a house group).
+func Ceiling(r *http.Request) string {
+	best := ""
+	for _, g := range strings.Split(r.Header.Get("X-Authentik-Groups"), "|") {
+		if role, ok := tiers[strings.ToLower(strings.TrimSpace(g))]; ok && tierRank[role] > tierRank[best] {
+			best = role
+		}
+	}
+	return best
+}
+
+// Allows reports whether an account with role may sign in under ceiling.
+func Allows(ceiling, role string) bool {
+	return tierRank[ceiling] > 0 && tierRank[role] > 0 && tierRank[role] <= tierRank[ceiling]
 }
 
 // Account returns the T.I.T.A.N account name the proxy vouches for, or "".
