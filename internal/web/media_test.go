@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -34,7 +35,7 @@ func (f *fakeMedia) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"server_status":      `{"connected":true}`,
 			"get_recently_added": `{"recently_added":[{"media_type":"movie","title":"Moana 2","year":"2024","added_at":"1700000000","thumb":"/library/metadata/12/thumb/3","library_name":"Films"},{"media_type":"movie","title":"Bad","thumb":"http://evil/x"}]}`,
 			"get_libraries":      `[{"section_name":"Films","section_type":"movie","count":"812"},{"section_name":"TV","section_type":"show","count":"120","parent_count":"300","child_count":"4100"}]`,
-			"get_home_stats":     `[{"stat_id":"top_movies","rows":[{"title":"Moana 2","total_plays":7,"thumb":"/library/metadata/12/thumb/3"}]},{"stat_id":"top_users","rows":[{"friendly_name":"Sam","total_plays":30}]},{"stat_id":"last_watched","rows":[{"title":"Cars","friendly_name":"Kim","last_watch":"1700000000"}]}]`,
+			"get_home_stats":     `[{"stat_id":"popular_movies","rows":[{"title":"Moana 2","users_watched":2}]},{"stat_id":"top_movies","rows":[{"title":"Moana 2","total_plays":7,"thumb":"/library/metadata/12/thumb/3"}]},{"stat_id":"top_users","rows":[{"friendly_name":"Sam","total_plays":30}]},{"stat_id":"last_watched","rows":[{"title":"Cars","friendly_name":"Kim","last_watch":"1700000000"}]}]`,
 		}
 		if q.Get("cmd") == "pms_image_proxy" {
 			if q.Get("img") != "/library/metadata/12/thumb/3" {
@@ -69,7 +70,20 @@ func (f *fakeMedia) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		io.WriteString(w, `{"results":[{"id":1,"mediaType":"movie","title":"Moana","releaseDate":"2016-11-23","posterPath":"/abc.jpg","mediaInfo":{"status":5}},{"id":2,"mediaType":"tv","name":"Moana Show","firstAirDate":"2026-01-01"},{"id":3,"mediaType":"person","name":"Someone"}]}`)
 	case r.URL.Path == "/seerr/api/v1/discover/trending":
-		io.WriteString(w, `{"results":[{"id":4,"mediaType":"movie","title":"Hot"}]}`)
+		// 20 a page, 3 pages, a repeat across pages
+		page := r.URL.Query().Get("page")
+		var res []string
+		for i := 0; i < 20; i++ {
+			id := (int(page[0]-'0')-1)*20 + i
+			if page == "2" && i == 0 {
+				id = 0 // the same as page 1's first
+			}
+			res = append(res, `{"id":`+strconv.Itoa(id+100)+`,"mediaType":"movie","title":"Hot"}`)
+		}
+		if page > "3" {
+			res = nil
+		}
+		io.WriteString(w, `{"results":[`+strings.Join(res, ",")+`]}`)
 	case r.URL.Path == "/seerr/api/v1/request" && r.Method == "POST":
 		var b map[string]any
 		json.NewDecoder(r.Body).Decode(&b)
@@ -152,7 +166,7 @@ func TestTitan_PlexPageHidesWhoIsWatchingBelowOwner(t *testing.T) {
 	}
 	b, _ := json.Marshal(body)
 	s := string(b)
-	for _, bad := range []string{"taut-secret", "Sam's TV", `"Sam"`, `"Kim"`, "Who watched most", "evil"} {
+	for _, bad := range []string{"taut-secret", "Popular films", "Sam's TV", `"Sam"`, `"Kim"`, "Who watched most", "evil"} {
 		if strings.Contains(s, bad) {
 			t.Fatalf("family page holds %q: %s", bad, s)
 		}
@@ -380,5 +394,37 @@ func TestTitan_RequestsWithNoLimit(t *testing.T) {
 	defer f.mu.Unlock()
 	if len(f.asks) != 4 {
 		t.Fatalf("asks: %d", len(f.asks))
+	}
+}
+
+func TestTitan_PopularShowsFiftyAndPostersFallBackToTMDB(t *testing.T) {
+	w, _ := mediaWorld(t)
+	sam := w.login("sam")
+	code, b := sam.do("GET", "/api/media/search", nil)
+	if code != 200 || len(b["results"].([]any)) != 50 || b["trending"] != true {
+		t.Fatalf("popular: %d %d", code, len(b["results"].([]any)))
+	}
+	var gotKey []string
+	tm := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		gotKey = append(gotKey, r.Header.Get("X-Api-Key"))
+		if r.URL.Path != "/t/p/w300_and_h450_face/zzz.jpg" {
+			rw.WriteHeader(404)
+			return
+		}
+		rw.Header().Set("Content-Type", "image/jpeg")
+		rw.Write([]byte("TMDB"))
+	}))
+	defer tm.Close()
+	old := tmdbImages
+	tmdbImages = tm.URL
+	defer func() { tmdbImages = old }()
+	if code, body, _ := raw(sam, "/api/media/seerr-img?p=/zzz.jpg"); code != 200 || body != "TMDB" {
+		t.Fatalf("fallback: %d %q", code, body)
+	}
+	if code, body, _ := raw(sam, "/api/media/seerr-img?p=/abc.jpg"); code != 200 || body != "JPEG" {
+		t.Fatalf("seerr first: %d %q", code, body)
+	}
+	if len(gotKey) != 1 || gotKey[0] != "" {
+		t.Fatalf("the Seerr key went to TMDB: %v", gotKey)
 	}
 }
