@@ -233,8 +233,13 @@
   .strip { display:none; align-items:center; gap:12px; padding:14px 16px; border-radius:12px; border:1px solid var(--good); color:var(--good); background:var(--card); font-size:1.15rem; font-weight:600; }
   .strip.bad { border-color:var(--bad); color:var(--bad); } .strip.look { border-color:var(--warn); color:var(--warn); }
   .strip .why { color:var(--ink); font-weight:400; font-size:.95rem; }
-  .chips { display:none; gap:8px; flex-wrap:wrap; }
-  .chips button { min-height:48px; font-weight:500; }
+  /* one row that scrolls sideways, so the chat log keeps its room */
+  .chips { display:none; gap:8px; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; flex:none; }
+  .chips::-webkit-scrollbar { display:none; }
+  .chips button { min-height:48px; font-weight:500; flex:none; white-space:nowrap; }
+  body.touch .log { min-height:160px; }
+  body.touch .pane { min-height:0; overflow:hidden; }
+  body.touch .ask { flex:none; }
 
   dialog { max-width:620px; width:calc(100% - 32px); background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:10px; padding:16px; }
   dialog::backdrop { background:rgba(0,0,0,.55); }
