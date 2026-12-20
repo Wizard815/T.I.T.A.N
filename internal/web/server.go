@@ -56,6 +56,18 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Write(page)
 	})
+	// The Plex and Requests pages (media.go): one page, two views.
+	m.HandleFunc("GET /plex", a.servePlexPage)
+	m.HandleFunc("GET /requests", a.servePlexPage)
+	m.Handle("GET /api/media/plex", a.signedIn("", a.plexPage))
+	m.Handle("GET /api/media/plex-img", a.signedIn("", a.plexImage))
+	m.Handle("GET /api/media/search", a.signedIn("", a.requestsSearch))
+	m.Handle("GET /api/media/requests", a.signedIn("", a.requestsList))
+	m.Handle("POST /api/media/requests", a.signedIn("", a.requestsAsk))
+	m.Handle("POST /api/media/requests/{id}/answer", a.signedIn("", a.requestsAnswer))
+	m.Handle("GET /api/owner/media/approvers", a.signedIn(config.Owner, a.approversGet))
+	m.Handle("PUT /api/owner/media/approvers", a.signedIn(config.Owner, a.approversPut))
+	m.Handle("GET /api/media/seerr-img", a.signedIn("", a.seerrImage))
 	m.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok\n")) })
 	// remote titan-hands (other PCs) dial in here with their own tokens
 	if a.Hands != nil && a.Hands.Remotes != nil {
@@ -283,7 +295,8 @@ func (a *App) me(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{"name": u.Name, "role": u.Role, "owner_name": a.OwnerName, "faith_url": a.FaithLink(u), "server_view": a.ServerView(u), "must_change": u.MustChange, "runs": runs,
 		"auto":   u.Role == config.Owner && !u.Room && a.autoOn(),
-		"device": a.Devices.Is(u.Name), "devices": a.ownerDevices(u)})
+		"device": a.Devices.Is(u.Name), "devices": a.ownerDevices(u),
+		"plex": a.plexOn(u), "requests": a.requestsOn(u)})
 }
 
 func (a *App) board(w http.ResponseWriter, r *http.Request) {

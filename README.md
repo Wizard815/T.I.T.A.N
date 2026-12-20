@@ -29,6 +29,9 @@ The page has your own chat and a shared `#room` across the top third, with the l
 - **"Is my show coming?":** the chat follows a request through Seerr, Sonarr/Radarr, SABnzbd and Plex (`pipeline:` in `titan.yaml`). It says whether things are moving, idle or stuck, and where.
 - **Deep checks (Checkmk style):** Home Assistant (unavailable entities, cameras, updates), house air and motion, Plex (streams, converting, libraries) and the Hermes box (gateway, chat platforms, scheduled jobs). They can say "needs a look" (amber) as well as up and down. [docs/deep-checks.md](docs/deep-checks.md)
 - **Uptime from elsewhere:** besides its own checks (http, tcp, container, freshness, AMP), T.I.T.A.N can read an Uptime Kuma status page or Gatus (`kuma: {kind: gatus}`).
+- **Plex and Requests pages:** `/plex` shows what's playing, the newest on Plex, libraries and the most watched (like Tautulli); `/requests` lets the family search and ask for a film or show through Seerr as one Family account, waiting for Wizard's yes there. Keys stay on the server. [docs/media.md](docs/media.md)
+
+  ![The Plex page on the Family tablet](docs/images/plex-page.png)
 - **Tablets and Home Assistant:** a wall tablet signs in with its own device key (family or owner role) and shows what was asked there. Assist can ask "is Plex down?" through `/api/v1/ask`. [docs/devices.md](docs/devices.md)
 - **Root causes:** when the Cloudflare tunnel is down, Plex's card says "Because Outside access is down", and only the tunnel goes to Wizard's inbox.
 

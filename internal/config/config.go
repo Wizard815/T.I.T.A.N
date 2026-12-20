@@ -7,6 +7,7 @@ import (
 	"github.com/wizard815/titan/internal/svccheck"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,22 +44,25 @@ var Changing = map[string]bool{ActStart: true, ActRestart: true, ActSync: true}
 var knownAction = map[string]bool{ActCheck: true, ActStart: true, ActRestart: true, ActSync: true, ActLogs: true}
 
 type Config struct {
-	Argos     Argos     `yaml:"argos"`
-	Models    Models    `yaml:"models"`
-	Hands     Hands     `yaml:"hands"`
-	Notify    Notify    `yaml:"notify"`
-	FaithURL  string    `yaml:"faith_url"`
-	Kuma      Kuma      `yaml:"kuma"`
-	Every     Duration  `yaml:"check_every"`
-	KeepDays  int       `yaml:"keep_days"`
-	Limits    Limits    `yaml:"limits"`
-	Services  []Service `yaml:"services"`
-	Pipeline  *Pipeline `yaml:"pipeline"`
-	Network   *Network  `yaml:"network"`
-	Style     string    `yaml:"style"` // caveman (default) or plain
-	Room      Room      `yaml:"room"`
-	Discover  Discover  `yaml:"discover"`
-	SkillsDir string    `yaml:"skills_dir"` // your own playbooks (.md); same name replaces a built-in one
+	Argos    Argos     `yaml:"argos"`
+	Models   Models    `yaml:"models"`
+	Hands    Hands     `yaml:"hands"`
+	Notify   Notify    `yaml:"notify"`
+	FaithURL string    `yaml:"faith_url"`
+	Kuma     Kuma      `yaml:"kuma"`
+	Every    Duration  `yaml:"check_every"`
+	KeepDays int       `yaml:"keep_days"`
+	Limits   Limits    `yaml:"limits"`
+	Services []Service `yaml:"services"`
+	Pipeline *Pipeline `yaml:"pipeline"`
+	// Media is the Plex page (from Tautulli) and the Requests page (asks
+	// Seerr as one Seerr account). Optional.
+	Media     *Media   `yaml:"media"`
+	Network   *Network `yaml:"network"`
+	Style     string   `yaml:"style"` // caveman (default) or plain
+	Room      Room     `yaml:"room"`
+	Discover  Discover `yaml:"discover"`
+	SkillsDir string   `yaml:"skills_dir"` // your own playbooks (.md); same name replaces a built-in one
 	// Heal lets T.I.T.A.N start or restart a service that went down by
 	// itself, once an hour at most, then check whether that fixed it.
 	// On unless set to false; a service can say heal: false too.
@@ -132,6 +136,33 @@ type Pipeline struct {
 	Radarr   *Source `yaml:"radarr"`
 	Sabnzbd  *Source `yaml:"sabnzbd"`
 	Tautulli *Source `yaml:"tautulli"`
+}
+
+// Media is the Plex page and the Requests page (media.go in web). Both read
+// through T.I.T.A.N, so no key reaches a browser. tautulli and seerr default
+// to the pipeline's.
+type Media struct {
+	Audience string    `yaml:"audience"` // who sees the Plex page; default family
+	Names    string    `yaml:"names"`    // who sees who is watching; default owner (others see "Someone")
+	Tautulli *Source   `yaml:"tautulli"`
+	Seerr    *Source   `yaml:"seerr"`
+	Requests *Requests `yaml:"requests"`
+}
+
+// Requests lets people ask for films and shows through Seerr, as one Seerr
+// account (the Family one) that has no auto-approve, so each ask waits for
+// the owner in Seerr. Off unless seerr_user is set.
+type Requests struct {
+	Audience  string `yaml:"audience"`   // who may ask; default family
+	SeerrUser int    `yaml:"seerr_user"` // the Seerr user id asks are made as
+	// PerHourText is per_hour as written: asks per T.I.T.A.N account per
+	// hour (default 5), or off for no limit. PerHour is it read; 0 = no limit.
+	PerHourText string `yaml:"per_hour"`
+	PerHour     int    `yaml:"-"`
+	// Who besides owners may approve the Family account's asks is picked
+	// by an owner on the Requests page (saved in T.I.T.A.N's settings), not
+	// here. T.I.T.A.N answers in Seerr as ApproveAs.
+	ApproveAs int `yaml:"approve_as"` // the Seerr user that approves (needs Manage Requests); default 1, the Seerr admin
 }
 
 // Overseer is Wizard's data store. T.I.T.A.N only looks things up there,
@@ -520,6 +551,11 @@ func Parse(b []byte) (*Config, error) {
 			}
 		}
 	}
+	if m := c.Media; m != nil {
+		if err := m.check(c.Pipeline); err != nil {
+			return nil, err
+		}
+	}
 	seen := map[string]bool{}
 	for i := range c.Services {
 		s := &c.Services[i]
@@ -717,3 +753,67 @@ func (s *Service) Allows(role, name, a string) bool {
 
 // hostName is a remote titan-hands' name.
 var hostName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+
+func (m *Media) check(p *Pipeline) error {
+	role := func(field, v, def string) (string, error) {
+		if strings.TrimSpace(v) == "" {
+			return def, nil
+		}
+		if strings.EqualFold(strings.TrimSpace(v), "off") && field == "media.names" {
+			return "off", nil
+		}
+		r, ok := audienceRole(v)
+		if !ok {
+			return "", fmt.Errorf("%s must be friends, family or owner, got %q", field, v)
+		}
+		return r, nil
+	}
+	var err error
+	if m.Audience, err = role("media.audience", m.Audience, Family); err != nil {
+		return err
+	}
+	if m.Names, err = role("media.names", m.Names, Owner); err != nil {
+		return err
+	}
+	if m.Tautulli == nil && p != nil {
+		m.Tautulli = p.Tautulli
+	}
+	if m.Seerr == nil && p != nil {
+		m.Seerr = p.Seerr
+	}
+	for name, src := range map[string]*Source{"tautulli": m.Tautulli, "seerr": m.Seerr} {
+		if src != nil && src.URL == "" {
+			return fmt.Errorf("media.%s needs a url", name)
+		}
+	}
+	if r := m.Requests; r != nil {
+		if r.Audience, err = role("media.requests.audience", r.Audience, Family); err != nil {
+			return err
+		}
+		if r.SeerrUser < 1 {
+			return fmt.Errorf("media.requests.seerr_user must be the Seerr user id to ask as (Seerr: Users, the Family account's number), got %d", r.SeerrUser)
+		}
+		if m.Seerr == nil {
+			return fmt.Errorf("media.requests needs media.seerr (or pipeline.seerr)")
+		}
+		switch t := strings.ToLower(strings.TrimSpace(r.PerHourText)); t {
+		case "":
+			r.PerHour = 5
+		case "off", "none", "no limit", "unlimited":
+			r.PerHour = 0
+		default:
+			n, err := strconv.Atoi(t)
+			if err != nil || n < 1 || n > 100 {
+				return fmt.Errorf("media.requests.per_hour is 1 to 100, or off for no limit; got %q", r.PerHourText)
+			}
+			r.PerHour = n
+		}
+		if r.ApproveAs == 0 {
+			r.ApproveAs = 1
+		}
+		if r.ApproveAs < 1 || r.ApproveAs == r.SeerrUser {
+			return fmt.Errorf("media.requests.approve_as must be a Seerr user with Manage Requests, not the account the asks come from (%d)", r.SeerrUser)
+		}
+	}
+	return nil
+}

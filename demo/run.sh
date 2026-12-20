@@ -19,6 +19,8 @@ for u in "wizard owner" "sam family" "alex friend"; do
 done
 # With A.U.T.O's demo running (go run ./demo there), owners get the A.U.T.O tab.
 export TITAN_AUTO_URL=${TITAN_AUTO_URL:-http://127.0.0.1:9940} TITAN_AUTO_KEY=${TITAN_AUTO_KEY:-demo-titan-key-0123456789abcdef}
-TITAN_ADDR=127.0.0.1:9910 TITAN_EXPORT_TOKEN=demo-export "$tmp/titan" &
+# The Family tablet: http://127.0.0.1:9910/plex#device=demo-kiosk-2-key-0123456789
+TITAN_DEVICE_KEY_KIOSK_2=demo-kiosk-2-key-0123456789 TITAN_DEVICE_ROLE_KIOSK_2=family \
+  TITAN_ADDR=127.0.0.1:9910 TITAN_EXPORT_TOKEN=demo-export "$tmp/titan" &
 echo "T.I.T.A.N demo on http://127.0.0.1:9910 (Ctrl-C stops it)"
 wait

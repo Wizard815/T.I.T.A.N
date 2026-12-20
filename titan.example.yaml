@@ -86,6 +86,13 @@ pipeline:
   sabnzbd:  {url: http://binhex-sabnzbd:8080, key_env: SABNZBD_API_KEY}
   tautulli: {url: http://tautulli:8181, key_env: TAUTULLI_API_KEY}
 
+# The Plex page (/plex, like Tautulli) and Requests page (/requests, asks Seerr
+# as one Family account that has no auto-approve). See docs/media.md.
+# media:
+#   audience: family
+#   names: owner              # who sees who is watching
+#   requests: {seerr_user: 7, per_hour: 5}   # who may approve: owners pick on the Requests page
+
 check_every: 60s
 keep_days: 90
 limits:

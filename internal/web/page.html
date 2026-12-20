@@ -280,6 +280,8 @@
   <nav id="nav" class="hidden" aria-label="Main">
     <span id="whoami" class="who"></span>
     <a id="faith" class="hidden" href="#" target="_blank" rel="noopener">Ask FAITH</a>
+    <a id="plexLink" class="hidden" href="/plex">Plex</a>
+    <a id="reqLink" class="hidden" href="/requests">Requests</a>
     <button class="quiet" data-view="board" aria-current="page">Board</button>
     <button class="quiet hidden" data-view="owner" id="ownerTab">Owner</button>
     <button class="quiet hidden" data-view="auto" id="autoTab" title="Wizard's machines, from A.U.T.O">A.U.T.O</button>
@@ -1099,6 +1101,8 @@ async function start() {
   try { $('srv').open = localStorage.getItem('titan.srv') !== '0'; } catch {}
   if (me.faith_url) { $('faith').href = me.faith_url; $('faith').classList.remove('hidden'); } else $('faith').classList.add('hidden');
   $('accountTab').classList.toggle('hidden', !!me.device);
+  $('plexLink').classList.toggle('hidden', !me.plex);
+  $('reqLink').classList.toggle('hidden', !me.requests);
   pickUI();
   $('chatWho').textContent = me.device ? 'everyone at this tablet sees this' : 'only you see this';
   const picks = me.device ? [] : (me.devices || []);
