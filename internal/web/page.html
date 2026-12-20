@@ -126,8 +126,8 @@
   .row:first-child { border-top:none; }
   .st { font-size:.78rem; display:flex; align-items:center; gap:6px; }
   .st i { width:9px; height:9px; border-radius:50%; background:var(--muted); flex:none; }
-  .st.up i { background:var(--good); } .st.down i { background:var(--bad); } .st.knock i, .st.warn i { background:var(--warn); }
-  .st.up { color:var(--good); } .st.down { color:var(--bad); } .st.knock, .st.warn { color:var(--warn); }
+  .st.up i { background:var(--good); } .st.down i { background:var(--bad); } .st.knock i, .st.warn i { background:var(--warn); } .st.parked i { background:var(--muted); }
+  .st.up { color:var(--good); } .st.down { color:var(--bad); } .st.knock, .st.warn { color:var(--warn); } .st.parked { color:var(--muted); }
   .what b { color:var(--head); font-weight:600; } .what .d { color:var(--ink); font-size:.84rem; }
   .what .x { color:var(--muted); font-size:.78rem; } .what .c { color:var(--warn); font-size:.8rem; } .what .w { color:var(--accent); font-size:.78rem; } .what .q { color:var(--muted); font-size:.78rem; }
   .beats { display:flex; gap:1px; height:14px; } .beats i { flex:1; background:var(--good); border-radius:1px; } .beats i.d { background:var(--bad); } .beats i.w { background:var(--warn); } .beats i.e { background:var(--track); }
@@ -491,7 +491,7 @@ function show(view) {
 const ago = s => { const d = Math.max(0, Date.now() / 1000 - s); return d < 60 ? Math.round(d) + 's ago' : d < 3600 ? Math.round(d / 60) + ' min ago' : d < 172800 ? Math.round(d / 3600) + ' h ago' : Math.round(d / 86400) + ' days ago'; };
 const pct = v => v < 0 ? '–' : v + '%';
 const stateOf = c => c.cause ? 'knock' : c.warn ? 'warn' : c.status;
-const words = { up: 'Up', down: 'Down', pending: 'Waiting', knock: 'Blocked', warn: 'Needs a look' };
+const words = { up: 'Up', down: 'Down', pending: 'Waiting', parked: 'Parked', knock: 'Blocked', warn: 'Needs a look' };
 
 async function loadBoard() {
   let data;
@@ -499,20 +499,21 @@ async function loadBoard() {
   cards = data.services;
   const allQuiet = cards.some(c => c.quiet && c.quiet.service === '*');
   $('quietAll').textContent = allQuiet ? '🔔 End quiet' : '🤫 Quiet all';
-  const up = cards.filter(c => c.status === 'up').length, down = cards.filter(c => c.status === 'down' && !c.cause).length, knock = cards.filter(c => c.cause).length, look = cards.filter(c => c.warn).length;
+  const up = cards.filter(c => c.status === 'up').length, down = cards.filter(c => c.status === 'down' && !c.cause).length, knock = cards.filter(c => c.cause).length, look = cards.filter(c => c.warn).length, parked = cards.filter(c => c.status === 'parked').length;
   const last = Math.max(0, ...cards.map(c => c.checked_at || 0));
   $('stats').replaceChildren(...[
     el('span', { class: 'pill up' }, up + ' up'),
     el('span', { class: 'pill' + (down ? ' down' : '') }, down + ' down'),
     knock ? el('span', { class: 'pill knock' }, knock + ' blocked by those') : null,
     look ? el('span', { class: 'pill warn' }, look + ' need a look') : null,
+    parked ? el('span', { class: 'pill', title: 'Down, but on the down_ok list: not counted' }, parked + ' parked') : null,
     allQuiet ? el('span', { class: 'pill' }, '🤫 quiet') : null,
     last ? el('span', { class: 'pill' }, 'checked ' + ago(last)) : null].filter(Boolean));
   touchExtras(down, knock, look);
   const groups = {};
   for (const c of cards) (groups[c.group] ||= []).push(c);
-  const order = { down: 0, knock: 1, warn: 2, pending: 3, up: 4 };
-  const fineCard = c => c.status === 'up' && !c.warn;
+  const order = { down: 0, knock: 1, warn: 2, pending: 3, up: 4, parked: 5 };
+  const fineCard = c => (c.status === 'up' && !c.warn) || c.status === 'parked';
   const out = [];
   for (const g of Object.keys(groups).sort()) {
     const list = groups[g].sort((a, b) => order[stateOf(a)] - order[stateOf(b)] || a.name.localeCompare(b.name));
