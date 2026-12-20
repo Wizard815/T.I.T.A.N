@@ -296,7 +296,8 @@ func (a *App) me(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"name": u.Name, "role": u.Role, "owner_name": a.OwnerName, "faith_url": a.FaithLink(u), "server_view": a.ServerView(u), "must_change": u.MustChange, "runs": runs,
 		"auto":   u.Role == config.Owner && !u.Room && a.autoOn(),
 		"device": a.Devices.Is(u.Name), "devices": a.ownerDevices(u),
-		"plex": a.plexOn(u), "requests": a.requestsOn(u)})
+		"plex": a.plexOn(u), "requests": a.requestsOn(u),
+		"auto_approve": a.media() != nil && a.media().Requests != nil && a.media().Requests.AutoApprove})
 }
 
 func (a *App) board(w http.ResponseWriter, r *http.Request) {

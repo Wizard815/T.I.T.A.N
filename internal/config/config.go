@@ -162,7 +162,10 @@ type Requests struct {
 	// Who besides owners may approve the Family account's asks is picked
 	// by an owner on the Requests page (saved in T.I.T.A.N's settings), not
 	// here. T.I.T.A.N answers in Seerr as ApproveAs.
-	ApproveAs int `yaml:"approve_as"` // the Seerr user that approves (needs Manage Requests); default 1, the Seerr admin
+	ApproveAs int `yaml:"approve_as"`
+	// AutoApprove approves every ask right away (as ApproveAs), so nobody
+	// has to say yes. The approvers list and buttons then don't show.
+	AutoApprove bool `yaml:"auto_approve"` // the Seerr user that approves (needs Manage Requests); default 1, the Seerr admin
 }
 
 // Overseer is Wizard's data store. T.I.T.A.N only looks things up there,
