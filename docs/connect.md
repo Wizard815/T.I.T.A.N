@@ -122,3 +122,25 @@ TITAN_AUTHENTIK_CREATE=on                       # optional: make the account on 
 
 - **Argos's system monitor** sees only Argos's own box (CPU, GPUs). T.I.T.A.N can show GPU numbers from `GET /api/gpu/latest` with a `json` info line, but that's not a source of containers.
 - **Overseer** already collects Docker, Unraid, Home Assistant, Hermes, Argos and Omi. A read-only `GET /api/inventory` there could later feed T.I.T.A.N everything at once, including non-Docker things. That's an Overseer change, not built.
+
+### Authentik password resets
+
+A signed-in person can ask for a reset of their own Authentik password on
+their Account page. The ask waits on the owner's page (Authentik resets). When
+an owner presses Yes, T.I.T.A.N asks Authentik for a one-time recovery link and
+shows it to that person only, once, for 30 minutes. Decline makes no link.
+
+```
+TITAN_AUTHENTIK_API_URL=https://auth.example.com
+TITAN_AUTHENTIK_API_TOKEN=<token of an Authentik service account>
+```
+
+- Make a service account in Authentik with a role that has only "Can view
+  User" and "Reset Password" on users. Nothing else: the token can make
+  recovery links and read user names, and that is all.
+- Authentik needs a recovery flow on its brand, or it refuses to make links.
+- Only for the person's own account (their T.I.T.A.N name, mapped back through
+  `TITAN_AUTHENTIK_USERS`). Never a tablet or device account, never the room.
+  Only owners who are people answer.
+- The link lives only in T.I.T.A.N's memory. A restart drops waiting asks.
+- Unset either variable to turn it off.
