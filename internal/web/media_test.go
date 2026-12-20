@@ -19,6 +19,8 @@ type fakeMedia struct {
 	asks     []map[string]any
 	users    []string // X-Api-User on every Seerr call
 	keysSeen []string
+	deletes  []string // "request/41 as 1", "media/77/file as 1"
+	movie5   string   // /movie/5's mediaInfo (JSON), if set
 }
 
 func (f *fakeMedia) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -106,6 +108,7 @@ func (f *fakeMedia) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"21": `{"id":21,"status":1,"requestedBy":{"id":7},"media":{"tmdbId":2,"mediaType":"tv"}}`,
 			"22": `{"id":22,"status":1,"requestedBy":{"id":1},"media":{"tmdbId":5,"mediaType":"movie"}}`,
 			"23": `{"id":23,"status":2,"requestedBy":{"id":7},"media":{"tmdbId":5,"mediaType":"movie"}}`,
+			"41": `{"id":41,"status":2,"requestedBy":{"id":7},"media":{"tmdbId":5,"mediaType":"movie"}}`,
 		}
 		d, ok := reqs[strings.TrimPrefix(r.URL.Path, "/seerr/api/v1/request/")]
 		if !ok {
@@ -113,6 +116,9 @@ func (f *fakeMedia) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		io.WriteString(w, d)
+	case r.Method == "DELETE" && (strings.HasPrefix(r.URL.Path, "/seerr/api/v1/request/") || strings.HasPrefix(r.URL.Path, "/seerr/api/v1/media/")):
+		f.deletes = append(f.deletes, strings.TrimPrefix(r.URL.Path, "/seerr/api/v1/")+" as "+r.Header.Get("X-Api-User"))
+		w.WriteHeader(204)
 	case strings.HasPrefix(r.URL.Path, "/seerr/api/v1/request/") && r.Method == "POST":
 		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/seerr/api/v1/request/"), "/")
 		f.answers = append(f.answers, parts[0]+" "+parts[1]+" as "+r.Header.Get("X-Api-User"))
@@ -121,6 +127,8 @@ func (f *fakeMedia) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"results":[{"id":1,"displayName":"Wizard","permissions":2},{"id":7,"displayName":"Family","permissions":32},{"id":9,"plexUsername":"Kim","permissions":32},{"id":11,"displayName":"Rick R","email":"rick@example.com","permissions":48}]}`)
 	case r.URL.Path == "/seerr/api/v1/tv/2":
 		io.WriteString(w, `{"id":2,"name":"Moana Show","firstAirDate":"2026-01-01"}`)
+	case r.URL.Path == "/seerr/api/v1/movie/5" && f.movie5 != "":
+		io.WriteString(w, `{"id":5,"title":"Five","releaseDate":"2025-02-02","mediaInfo":`+f.movie5+`}`)
 	case r.URL.Path == "/seerr/api/v1/movie/2", r.URL.Path == "/seerr/api/v1/movie/5":
 		io.WriteString(w, `{"id":5,"title":"Five"}`)
 	case strings.HasPrefix(r.URL.Path, "/seerr/imageproxy/tmdb/t/p/w300_and_h450_face/abc.jpg"):
@@ -444,5 +452,116 @@ func TestTitan_AutoApproveApprovesEachAsk(t *testing.T) {
 	defer f.mu.Unlock()
 	if strings.Join(f.answers, ",") != "41 approve as 1" {
 		t.Fatalf("answers: %v", f.answers)
+	}
+}
+
+// inboxMedia is the owner's open media_request notes.
+func inboxMedia(t *testing.T, c *client) []map[string]any {
+	t.Helper()
+	_, b := c.do("GET", "/api/owner/inbox", nil)
+	var out []map[string]any
+	for _, n := range b["list"].([]any) {
+		if m := n.(map[string]any); m["kind"] == "media_request" {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func TestTitan_AutoApprovedAskGoesToTheOwnersInbox(t *testing.T) {
+	w, f := mediaWorld(t)
+	w.app.Cfg.Media.Requests.AutoApprove = true
+	f.movie5 = `{"id":77,"status":3,"requests":[]}`
+	if code, b := w.login("sam").do("POST", "/api/media/requests", map[string]any{"kind": "movie", "id": 5}); code != 200 {
+		t.Fatalf("ask: %d %v", code, b)
+	}
+	owner := w.login("wizard")
+	notes := inboxMedia(t, owner)
+	if len(notes) != 1 || notes[0]["ref"] != "seerr-request:41" || notes[0]["name"] != "sam" || !strings.Contains(str(notes[0]["text"]), "Five (2025), a film, was requested and approved") {
+		t.Fatalf("inbox: %v", notes)
+	}
+	id := strconv.Itoa(int(notes[0]["id"].(float64)))
+	// Only an owner answers it, never the family account that asked.
+	if code, _ := w.login("sam").do("POST", "/api/owner/inbox/"+id+"/media", map[string]any{"keep": false}); code != 403 {
+		t.Fatalf("family removed it: %d", code)
+	}
+	code, b := owner.do("POST", "/api/owner/inbox/"+id+"/media", map[string]any{"keep": false})
+	if code != 200 || !strings.Contains(str(b["says"]), "not asked for again") {
+		t.Fatalf("remove: %d %v", code, b)
+	}
+	f.mu.Lock()
+	got := strings.Join(f.deletes, ",")
+	f.mu.Unlock()
+	if got != "request/41 as 1,media/77/file as 1,media/77 as 1" {
+		t.Fatalf("deletes: %s", got)
+	}
+	if n := inboxMedia(t, owner); len(n) != 0 {
+		t.Fatalf("note still open: %v", n)
+	}
+	if code, _ := owner.do("POST", "/api/owner/inbox/"+id+"/media", map[string]any{"keep": false}); code != 409 {
+		t.Fatalf("second remove: %d", code)
+	}
+}
+
+func TestTitan_KeepOnlyClosesTheNote(t *testing.T) {
+	w, f := mediaWorld(t)
+	w.app.Cfg.Media.Requests.AutoApprove = true
+	w.login("sam").do("POST", "/api/media/requests", map[string]any{"kind": "movie", "id": 5})
+	owner := w.login("wizard")
+	notes := inboxMedia(t, owner)
+	if len(notes) != 1 {
+		t.Fatalf("inbox: %v", notes)
+	}
+	if code, b := owner.do("POST", "/api/owner/inbox/"+strconv.Itoa(int(notes[0]["id"].(float64)))+"/media", map[string]any{"keep": true}); code != 200 || b["says"] != "Kept." {
+		t.Fatalf("keep: %d %v", code, b)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.deletes) != 0 {
+		t.Fatalf("keep deleted: %v", f.deletes)
+	}
+	if n := inboxMedia(t, owner); len(n) != 0 {
+		t.Fatalf("note still open: %v", n)
+	}
+}
+
+func TestTitan_RemoveLeavesWhatIsOnPlexOrAskedByOthers(t *testing.T) {
+	for _, info := range []string{`{"id":77,"status":5,"requests":[]}`, `{"id":77,"status":3,"requests":[{"id":50}]}`} {
+		w, f := mediaWorld(t)
+		f.movie5 = info
+		w.app.DB.AddNoteRef(t.Context(), "media_request", "sam", "Five", "seerr-request:41")
+		owner := w.login("wizard")
+		id := strconv.Itoa(int(inboxMedia(t, owner)[0]["id"].(float64)))
+		if code, b := owner.do("POST", "/api/owner/inbox/"+id+"/media", map[string]any{"keep": false}); code != 200 || !strings.Contains(str(b["says"]), "request is removed") {
+			t.Fatalf("%s: %d %v", info, code, b)
+		}
+		f.mu.Lock()
+		if strings.Join(f.deletes, ",") != "request/41 as 1" {
+			t.Fatalf("%s: deletes %v", info, f.deletes)
+		}
+		f.mu.Unlock()
+	}
+}
+
+func TestTitan_RemoveOnlyTheFamilyAccountsRequests(t *testing.T) {
+	w, f := mediaWorld(t)
+	w.app.DB.AddNoteRef(t.Context(), "media_request", "sam", "Five", "seerr-request:22") // Wizard's own
+	w.app.DB.AddNote(t.Context(), "down", "plex", "Plex is down")                        // no ref
+	owner := w.login("wizard")
+	_, b := owner.do("GET", "/api/owner/inbox", nil)
+	for _, n := range b["list"].([]any) {
+		m := n.(map[string]any)
+		want := 403
+		if m["kind"] == "down" {
+			want = 409
+		}
+		if code, _ := owner.do("POST", "/api/owner/inbox/"+strconv.Itoa(int(m["id"].(float64)))+"/media", map[string]any{"keep": false}); code != want {
+			t.Fatalf("%v: %d, want %d", m["kind"], code, want)
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.deletes) != 0 {
+		t.Fatalf("deleted: %v", f.deletes)
 	}
 }

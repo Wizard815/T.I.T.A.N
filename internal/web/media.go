@@ -9,7 +9,9 @@ package web
 //     to media.names (owner by default); everyone else sees "Someone".
 //   - Requests: search Seerr and ask for a film or show. Every ask goes to
 //     Seerr as one account (media.requests.seerr_user, the Family one),
-//     which has no auto-approve, so it waits for the owner in Seerr. Each
+//     which has no auto-approve, so it waits for the owner in Seerr (or,
+//     with media.requests.auto_approve, T.I.T.A.N approves it and puts it in
+//     the owner's inbox to Keep or Remove). Each
 //     T.I.T.A.N account may ask media.requests.per_hour times an hour.
 //
 // The room never reaches these routes: they need a page session.
@@ -1026,9 +1028,135 @@ func (a *App) requestsAsk(w http.ResponseWriter, r *http.Request) {
 			says = t.Title + " is asked for, but approving it didn't work (" + err.Error() + "), so it waits for a yes in Seerr."
 		} else {
 			says = t.Title + " is approved and on its way. It shows below as Coming, then On Plex."
+			// The owner still looks at each one afterwards: Keep, or Remove
+			// to take it back (mediaReview).
+			what := "film"
+			if b.Kind == "tv" {
+				what = "show"
+			}
+			name := t.Title
+			if t.Year != "" {
+				name += " (" + t.Year + ")"
+			}
+			if err := a.noteRef(r.Context(), "media_request", u.Name, fmt.Sprintf("%s, a %s, was requested and approved. Keep it, or Remove to take the request back.", name, what), fmt.Sprintf("%s%d", refSeerrRequest, made.ID)); err != nil {
+				slog.Warn("media request note", "request", made.ID, "err", err)
+			}
 		}
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "title": t.Title, "says": says})
+}
+
+const refSeerrRequest = "seerr-request:"
+
+// mediaReview: POST /api/owner/inbox/{id}/media {keep}. The owner's answer
+// to an auto-approved Family ask in the inbox. Keep only closes the note.
+// Remove takes the ask back: the request goes, and unless the title is
+// already (partly) on Plex or someone else asked for it too, so does Seerr's
+// record of it and its Radarr/Sonarr entry, so it shows as never asked for.
+func (a *App) mediaReview(w http.ResponseWriter, r *http.Request) {
+	m := a.media()
+	if m == nil || m.Seerr == nil || m.Requests == nil {
+		fail(w, 404, "Requests aren't set up.")
+		return
+	}
+	nid, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || nid < 1 {
+		fail(w, 400, "Pick a note first.")
+		return
+	}
+	var b struct {
+		Keep *bool `json:"keep"`
+	}
+	if readJSON(r, &b) != nil || b.Keep == nil {
+		fail(w, 400, "Send keep: true or false.")
+		return
+	}
+	n, ok, err := a.DB.OpenNote(r.Context(), nid)
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	rid, perr := strconv.Atoi(strings.TrimPrefix(n.Ref, refSeerrRequest))
+	if !ok || n.Kind != "media_request" || !strings.HasPrefix(n.Ref, refSeerrRequest) || perr != nil || rid < 1 {
+		fail(w, 409, "That one was already answered.")
+		return
+	}
+	u := userFrom(r)
+	if *b.Keep {
+		a.DB.DoneNote(r.Context(), nid)
+		slog.Info("media request reviewed", "by", u.Name, "request", rid, "answer", "keep")
+		writeJSON(w, 200, map[string]any{"ok": true, "says": "Kept."})
+		return
+	}
+	var q struct {
+		RequestedBy struct {
+			ID int `json:"id"`
+		} `json:"requestedBy"`
+		Media struct {
+			TmdbID    int    `json:"tmdbId"`
+			MediaType string `json:"mediaType"`
+		} `json:"media"`
+	}
+	gone := false
+	if err := a.seerrAs(r.Context(), m.Requests.ApproveAs, "GET", fmt.Sprintf("/api/v1/request/%d", rid), nil, &q); err != nil {
+		if se, ok := err.(*seerrError); !ok || se.Code != 404 {
+			seerrFail(w, err)
+			return
+		}
+		gone = true // removed in Seerr already
+	}
+	if gone {
+		a.DB.DoneNote(r.Context(), nid)
+		writeJSON(w, 200, map[string]any{"ok": true, "says": "That request was already gone from Seerr."})
+		return
+	}
+	if q.RequestedBy.ID != m.Requests.SeerrUser {
+		fail(w, 403, "That request isn't one of the Family account's. Remove it in Seerr.")
+		return
+	}
+	if q.Media.MediaType != "movie" && q.Media.MediaType != "tv" {
+		fail(w, 502, "Seerr didn't say what that request was for.")
+		return
+	}
+	if err := a.seerrAs(r.Context(), m.Requests.ApproveAs, "DELETE", fmt.Sprintf("/api/v1/request/%d", rid), nil, nil); err != nil {
+		seerrFail(w, err)
+		return
+	}
+	t := a.seerrTitle(r.Context(), q.Media.MediaType, q.Media.TmdbID)
+	says := t.Title + " is removed. It shows as not asked for again."
+	var info struct {
+		MediaInfo *struct {
+			ID       int `json:"id"`
+			Status   int `json:"status"`
+			Requests []struct {
+				ID int `json:"id"`
+			} `json:"requests"`
+		} `json:"mediaInfo"`
+	}
+	if err := a.seerrAs(r.Context(), m.Requests.ApproveAs, "GET", fmt.Sprintf("/api/v1/%s/%d", q.Media.MediaType, q.Media.TmdbID), nil, &info); err != nil {
+		slog.Warn("media review: read title", "request", rid, "err", err)
+		says = t.Title + "'s request is removed, but Seerr didn't say what else it has for it (" + err.Error() + "). Check it in Seerr."
+	} else if mi := info.MediaInfo; mi != nil && mi.ID > 0 {
+		switch {
+		case mi.Status == 4 || mi.Status == 5:
+			says = t.Title + "'s request is removed. It stays on Plex, as it was there already."
+		case len(mi.Requests) > 0:
+			says = t.Title + "'s request is removed. Someone else asked for it too, so it stays asked for."
+		default:
+			// Radarr/Sonarr first (stops the download), then Seerr's record.
+			if err := a.seerrAs(r.Context(), m.Requests.ApproveAs, "DELETE", fmt.Sprintf("/api/v1/media/%d/file", mi.ID), nil, nil); err != nil {
+				slog.Warn("media review: radarr/sonarr", "request", rid, "err", err)
+				says = t.Title + " is removed in Seerr, but taking it out of Radarr/Sonarr didn't work (" + err.Error() + "). It may still download; remove it there."
+			}
+			if err := a.seerrAs(r.Context(), m.Requests.ApproveAs, "DELETE", fmt.Sprintf("/api/v1/media/%d", mi.ID), nil, nil); err != nil {
+				slog.Warn("media review: seerr media", "request", rid, "err", err)
+				says = t.Title + "'s request is removed, but Seerr kept its record (" + err.Error() + "), so it may still show as asked for."
+			}
+		}
+	}
+	a.DB.DoneNote(r.Context(), nid)
+	slog.Info("media request reviewed", "by", u.Name, "request", rid, "answer", "remove")
+	writeJSON(w, 200, map[string]any{"ok": true, "says": says})
 }
 
 // requestsAnswer: POST /api/media/requests/{id}/answer {yes}. Only an

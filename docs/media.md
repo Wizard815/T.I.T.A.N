@@ -66,7 +66,22 @@ With `auto_approve: true`, T.I.T.A.N approves each ask in Seerr as
 `approve_as` right after making it, so nothing waits. The approvers list and
 the Approve/Decline buttons don't show then. The ask is still made as the
 Family account, so Seerr's own history says where it came from. If the
-approve step fails, the page says so and the ask waits in Seerr.
+approve step fails, the page says so and the ask waits in Seerr. The page
+says "Get it" instead of "Ask for it" then.
+
+Each approved ask also goes to the owner's inbox (Owner tab, and ntfy if
+`notify.ntfy_url` is set) with **Keep** and **Remove**:
+
+- **Keep** only closes the note.
+- **Remove** (tap twice) deletes the request in Seerr. If the title isn't on
+  Plex yet and nobody else asked for it, T.I.T.A.N also takes it out of
+  Radarr/Sonarr (Seerr's "remove from *arr", which stops the download and
+  deletes what's downloaded so far) and deletes Seerr's record of it, so it
+  shows as never asked for and can be asked for again. A title that is
+  already (partly) on Plex, or that someone else asked for too, keeps
+  everything but the Family request.
+
+Only owners answer these, and only for requests the Family account made.
 
 ## On a tablet (Home Assistant)
 

@@ -115,6 +115,7 @@ func (a *App) Handler() http.Handler {
 
 	m.Handle("GET /api/owner/inbox", a.signedIn(config.Owner, a.inbox))
 	m.Handle("POST /api/owner/inbox/{id}/done", a.signedIn(config.Owner, a.inboxDone))
+	m.Handle("POST /api/owner/inbox/{id}/media", a.signedIn(config.Owner, a.mediaReview))
 	m.Handle("POST /api/owner/problems", a.signedIn("", a.problems)) // the owner, or whoever runs that service
 	m.Handle("GET /api/owner/model-calls", a.signedIn(config.Owner, a.modelCallsGet))
 	m.Handle("PUT /api/owner/model-calls", a.signedIn(config.Owner, a.modelCallsPut))

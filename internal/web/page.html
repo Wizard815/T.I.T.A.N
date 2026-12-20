@@ -361,7 +361,7 @@
     </section>
     <section>
       <h2>Inbox</h2>
-      <p class="hint">Refused asks, things passed to you, fixes that failed, and services that went down.</p>
+      <p class="hint">Refused asks, things passed to you, fixes that failed, services that went down, and Family requests to keep or remove.</p>
       <table><thead><tr><th>When</th><th>What</th><th>Who</th><th>Message</th><th></th></tr></thead><tbody id="inbox"></tbody></table>
     </section>
     <section>
@@ -994,13 +994,34 @@ $('autoForm').addEventListener('submit', async ev => {
   loadAutoRuns();
 });
 
+// An auto-approved Family request: Keep closes the note, Remove takes the
+// request back in Seerr (a second tap to be sure).
+function mediaReviewButtons(n) {
+  const box = el('div', { class: 'review' });
+  const msg = el('div', { class: 'hint', role: 'status', 'aria-live': 'polite' });
+  const send = async keep => {
+    box.querySelectorAll('button').forEach(b => b.disabled = true);
+    try { const r = await api('/api/owner/inbox/' + n.id + '/media', { method: 'POST', body: { keep } }); msg.textContent = r.says; setTimeout(loadOwner, keep ? 600 : 4000); }
+    catch (e) { msg.textContent = e.message; box.querySelectorAll('button').forEach(b => b.disabled = false); }
+  };
+  const keep = el('button', { class: 'small', onclick: () => send(true), 'aria-label': 'Keep: ' + n.text }, 'Keep');
+  const remove = el('button', { class: 'quiet small', 'aria-label': 'Remove: ' + n.text }, 'Remove');
+  remove.addEventListener('click', () => {
+    if (remove.dataset.sure) { send(false); return; }
+    remove.dataset.sure = '1'; remove.textContent = 'Tap again to remove';
+    setTimeout(() => { if (!remove.disabled) { delete remove.dataset.sure; remove.textContent = 'Remove'; } }, 5000);
+  });
+  box.append(keep, ' ', remove, msg);
+  return box;
+}
+
 async function loadOwner() {
   api('/api/owner/model-calls').then(r => showModelCalls(r.on)).catch(e => { $('mcMsg').textContent = e.message; });
   try {
     const notes = await api('/api/owner/inbox');
     $('inbox').replaceChildren(...(notes.length ? notes.map(n => el('tr', {},
       el('td', {}, ago(n.at)), el('td', {}, n.kind.replace('_', ' ')), el('td', {}, n.name), el('td', {}, n.text),
-      el('td', {}, el('button', { class: 'quiet small', onclick: async () => { await api('/api/owner/inbox/' + n.id + '/done', { method: 'POST' }); loadOwner(); } }, 'Done')))) :
+      el('td', {}, n.kind === 'media_request' && n.ref ? mediaReviewButtons(n) : el('button', { class: 'quiet small', onclick: async () => { await api('/api/owner/inbox/' + n.id + '/done', { method: 'POST' }); loadOwner(); } }, 'Done')))) :
       [el('tr', {}, el('td', { colspan: 5, class: 'hint' }, 'Nothing waiting.'))]));
     const { users: people, runnable } = await api('/api/owner/users');
     const names = Object.fromEntries(runnable.map(s => [s.id, s.name]));

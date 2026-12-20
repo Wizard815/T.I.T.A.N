@@ -509,7 +509,12 @@ func (a *App) Pipeline(ctx context.Context, u agent.User, title string) (string,
 
 // note puts something in the owner's inbox and pings ntfy if set up.
 func (a *App) note(ctx context.Context, kind, name, text string) error {
-	if err := a.DB.AddNote(ctx, kind, name, text); err != nil {
+	return a.noteRef(ctx, kind, name, text, "")
+}
+
+// noteRef is note with what it's about (db.Note.Ref).
+func (a *App) noteRef(ctx context.Context, kind, name, text, ref string) error {
+	if err := a.DB.AddNoteRef(ctx, kind, name, text, ref); err != nil {
 		return err
 	}
 	if u := a.Cfg.Notify.NtfyURL; u != "" {

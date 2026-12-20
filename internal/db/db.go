@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS proposals (
 CREATE TABLE IF NOT EXISTS inbox (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at INTEGER NOT NULL,
-  kind TEXT NOT NULL,           -- refused | ask_owner | tell_wizard | down
+  kind TEXT NOT NULL,           -- refused | ask_owner | tell_wizard | down | media_request
   name TEXT NOT NULL,
   text TEXT NOT NULL,
   done INTEGER NOT NULL DEFAULT 0
@@ -143,6 +143,7 @@ func Open(path string) (*DB, error) {
 	s.Exec(`ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0`)
 	s.Exec(`ALTER TABLE users ADD COLUMN reset_until INTEGER NOT NULL DEFAULT 0`)
 	s.Exec(`ALTER TABLE results ADD COLUMN warn INTEGER NOT NULL DEFAULT 0`)
+	s.Exec(`ALTER TABLE inbox ADD COLUMN ref TEXT NOT NULL DEFAULT ''`) // what a note is about, e.g. seerr-request:41
 	return &DB{s}, nil
 }
 
@@ -508,15 +509,29 @@ type Note struct {
 	Kind string `json:"kind"`
 	Name string `json:"name"`
 	Text string `json:"text"`
+	Ref  string `json:"ref,omitempty"` // what it's about, e.g. seerr-request:41 (gets Keep and Remove)
 }
 
 func (d *DB) AddNote(ctx context.Context, kind, name, text string) error {
-	_, err := d.ExecContext(ctx, `INSERT INTO inbox (at, kind, name, text) VALUES (?, ?, ?, ?)`, time.Now().Unix(), kind, name, text)
+	return d.AddNoteRef(ctx, kind, name, text, "")
+}
+
+func (d *DB) AddNoteRef(ctx context.Context, kind, name, text, ref string) error {
+	_, err := d.ExecContext(ctx, `INSERT INTO inbox (at, kind, name, text, ref) VALUES (?, ?, ?, ?, ?)`, time.Now().Unix(), kind, name, text, ref)
 	return err
 }
 
+// OpenNote is one note still waiting (not done); ok is false otherwise.
+func (d *DB) OpenNote(ctx context.Context, id int64) (n Note, ok bool, err error) {
+	err = d.QueryRowContext(ctx, `SELECT id, at, kind, name, text, ref FROM inbox WHERE id = ? AND done = 0`, id).Scan(&n.ID, &n.At, &n.Kind, &n.Name, &n.Text, &n.Ref)
+	if errors.Is(err, sql.ErrNoRows) {
+		return n, false, nil
+	}
+	return n, err == nil, err
+}
+
 func (d *DB) Notes(ctx context.Context) ([]Note, error) {
-	rows, err := d.QueryContext(ctx, `SELECT id, at, kind, name, text FROM inbox WHERE done = 0 ORDER BY id DESC LIMIT 200`)
+	rows, err := d.QueryContext(ctx, `SELECT id, at, kind, name, text, ref FROM inbox WHERE done = 0 ORDER BY id DESC LIMIT 200`)
 	if err != nil {
 		return nil, err
 	}
@@ -524,7 +539,7 @@ func (d *DB) Notes(ctx context.Context) ([]Note, error) {
 	var out []Note
 	for rows.Next() {
 		var n Note
-		if err := rows.Scan(&n.ID, &n.At, &n.Kind, &n.Name, &n.Text); err != nil {
+		if err := rows.Scan(&n.ID, &n.At, &n.Kind, &n.Name, &n.Text, &n.Ref); err != nil {
 			return nil, err
 		}
 		out = append(out, n)

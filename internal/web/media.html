@@ -136,7 +136,7 @@
       <div id="results" class="results"></div>
     </section>
     <section>
-      <h2>Asked for from here <span id="left" class="pill"></span></h2>
+      <h2><span id="askedTitle">Asked for from here</span> <span id="left" class="pill"></span></h2>
       <div id="asked" class="asked"></div>
     </section>
     <section id="approversBox" class="hidden">
@@ -282,17 +282,17 @@ async function search(q) {
 function resultCard(it) {
   const name = it.title + (it.year ? ' (' + it.year + ')' : '');
   const act = el('div', {});
-  const ask = el('button', { type: 'button' }, 'Ask for it');
+  const ask = el('button', { type: 'button' }, auto() ? 'Get it' : 'Ask for it');
   ask.addEventListener('click', () => {
-    const yes = el('button', { type: 'button' }, 'Yes, ask');
+    const yes = el('button', { type: 'button' }, auto() ? 'Yes, get it' : 'Yes, ask');
     const no = el('button', { type: 'button', class: 'quiet' }, 'No');
-    const box = el('div', { class: 'confirm' }, el('span', {}, 'Ask for ' + name + (it.kind === 'tv' ? ', every season' : '') + '?'), yes, no);
+    const box = el('div', { class: 'confirm' }, el('span', {}, (auto() ? 'Get ' : 'Ask for ') + name + (it.kind === 'tv' ? ', every season' : '') + '?'), yes, no);
     no.addEventListener('click', () => { act.replaceChildren(ask); ask.focus(); });
     yes.addEventListener('click', async () => {
       yes.disabled = no.disabled = true;
       try {
         const r = await api('/api/media/requests', { method: 'POST', body: { kind: it.kind, id: it.id } });
-        act.replaceChildren(el('span', { class: 'badge ok' }, 'Asked for'));
+        act.replaceChildren(el('span', { class: 'badge ok' }, auto() ? 'On its way' : 'Asked for'));
         $('reqMsg').textContent = r.says; $('reqMsg').className = 'msg good';
         loadAsked();
       } catch (e) {
@@ -315,12 +315,13 @@ async function loadAsked() {
   let d;
   try { d = await api('/api/media/requests'); }
   catch (e) { $('asked').replaceChildren(el('p', { class: 'msg bad' }, e.message)); return; }
-  $('left').textContent = d.left_this_hour < 0 ? 'No limit' : d.left_this_hour + ' more asks this hour';
-  if (!d.requests.length) { $('asked').replaceChildren(el('p', { class: 'msg' }, 'Nothing asked for yet. Search above.')); return; }
+  $('left').textContent = d.left_this_hour < 0 ? 'No limit' : d.left_this_hour + (d.auto_approve ? ' more this hour' : ' more asks this hour');
+  $('askedTitle').textContent = d.auto_approve ? 'Requested from here' : 'Asked for from here';
+  if (!d.requests.length) { $('asked').replaceChildren(el('p', { class: 'msg' }, (d.auto_approve ? 'Nothing requested yet.' : 'Nothing asked for yet.') + ' Search above.')); return; }
   const cls = s => s === 'Declined' || s === 'Failed' ? 'bad' : s === 'Done' || s === 'Approved' ? 'ok' : 'tc';
   $('asked').replaceChildren(...d.requests.map(r => el('div', { class: 'row card' },
     poster(r.poster, r.title),
-    el('div', {}, el('b', {}, r.title + (r.year ? ' (' + r.year + ')' : '')), el('div', { class: 'msg' }, (r.kind === 'tv' ? 'Show' : 'Film') + ' · asked ' + new Date(r.at).toLocaleDateString())),
+    el('div', {}, el('b', {}, r.title + (r.year ? ' (' + r.year + ')' : '')), el('div', { class: 'msg' }, (r.kind === 'tv' ? 'Show' : 'Film') + (d.auto_approve ? ' · requested ' : ' · asked ') + new Date(r.at).toLocaleDateString())),
     el('div', {}, el('span', { class: 'badge ' + cls(r.status) }, r.status), r.media && r.media !== 'Asked for' ? el('span', { class: 'badge ' + (r.media === 'On Plex' ? 'ok' : '') }, r.media) : null,
       d.can_answer && r.status === 'Waiting for approval' ? answerButtons(r) : null))));
 }
@@ -369,6 +370,9 @@ $('trending').addEventListener('click', () => { $('q').value = ''; search(''); }
 
 // ---- start: one page, two views; the buttons switch without reloading ----
 let me = null;
+// auto_approve: asks are approved right away (the owner can take one back
+// from the inbox), so the page says "get" rather than "ask".
+const auto = () => !!(me && me.auto_approve);
 const views = { plex: { box: 'plexView', title: 'Plex', loaded: false, timer: null }, requests: { box: 'reqView', title: 'Ask for a film or show', loaded: false, timer: null } };
 function showView(name) {
   for (const [k, v] of Object.entries(views)) {
@@ -378,7 +382,7 @@ function showView(name) {
     if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     if (!on && v.timer) { clearInterval(v.timer); v.timer = null; }
   }
-  $('title').textContent = views[name].title;
+  $('title').textContent = name === 'requests' && auto() ? 'Get a film or show' : views[name].title;
   document.title = 'T.I.T.A.N · ' + (name === 'plex' ? 'Plex' : 'Requests');
   $('status').classList.toggle('hidden', name !== 'plex');
   history.replaceState(null, '', '/' + name + location.search);
