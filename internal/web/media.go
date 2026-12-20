@@ -92,12 +92,142 @@ func (a *App) approver(u agent.User) bool {
 	if a.Devices.Is(u.Name) {
 		return false
 	}
-	for _, n := range m.Requests.Approvers {
-		if n == strings.ToLower(u.Name) {
+	for _, ap := range a.approvers(context.Background()) {
+		if ap.Account != "" && strings.EqualFold(ap.Account, u.Name) {
 			return true
 		}
 	}
 	return false
+}
+
+// Approver is one Seerr user an owner ticked on the Requests page, and the
+// T.I.T.A.N account they sign in with.
+type Approver struct {
+	SeerrID int    `json:"seerr_id"`
+	Account string `json:"account"`
+}
+
+const settingApprovers = "media.approvers"
+
+func (a *App) approvers(ctx context.Context) []Approver {
+	v, ok, err := a.DB.Setting(ctx, settingApprovers)
+	if err != nil || !ok {
+		return nil
+	}
+	var out []Approver
+	json.Unmarshal([]byte(v), &out)
+	return out
+}
+
+type seerrUser struct {
+	ID           int    `json:"id"`
+	DisplayName  string `json:"displayName"`
+	Username     string `json:"username"`
+	PlexUsername string `json:"plexUsername"`
+	Email        string `json:"email"`
+	Permissions  int    `json:"permissions"`
+}
+
+// Seerr permission bits: admin 2, manage requests 16.
+func (s seerrUser) managesAll() bool { return s.Permissions&(2|16) != 0 }
+
+func (s seerrUser) names() []string {
+	n := []string{s.Username, s.PlexUsername, s.DisplayName}
+	if at := strings.IndexByte(s.Email, '@'); at > 0 {
+		n = append(n, s.Email[:at])
+	}
+	return n
+}
+
+// approversGet: GET /api/owner/media/approvers. Every Seerr user, whether
+// they're ticked, and which T.I.T.A.N account they'd answer with.
+func (a *App) approversGet(w http.ResponseWriter, r *http.Request) {
+	m := a.media()
+	if m == nil || m.Requests == nil || m.Seerr == nil {
+		fail(w, 404, "Requests aren't set up. Add media.requests to titan.yaml.")
+		return
+	}
+	var res struct {
+		Results []seerrUser `json:"results"`
+	}
+	if err := a.seerrAs(r.Context(), m.Requests.ApproveAs, "GET", "/api/v1/user?take=200&skip=0&sort=displayname", nil, &res); err != nil {
+		seerrFail(w, err)
+		return
+	}
+	accounts := map[string]bool{}
+	if us, err := a.DB.Users(r.Context()); err == nil {
+		for _, u := range us {
+			if !a.Devices.Is(u.Name) {
+				accounts[strings.ToLower(u.Name)] = true
+			}
+		}
+	}
+	saved := map[int]string{}
+	for _, ap := range a.approvers(r.Context()) {
+		saved[ap.SeerrID] = ap.Account
+	}
+	rows := []map[string]any{}
+	for _, su := range res.Results {
+		acct, ticked := saved[su.ID]
+		if acct == "" {
+			for _, n := range su.names() {
+				if n = strings.ToLower(strings.TrimSpace(n)); accounts[n] {
+					acct = n
+					break
+				}
+			}
+		}
+		rows = append(rows, map[string]any{
+			"seerr_id": su.ID, "name": firstOf(su.DisplayName, su.PlexUsername, su.Username, su.Email),
+			"ticked": ticked, "account": acct, "account_exists": accounts[strings.ToLower(acct)],
+			"family": su.ID == m.Requests.SeerrUser, "manages_all_in_seerr": su.managesAll(),
+		})
+	}
+	writeJSON(w, 200, map[string]any{"users": rows, "family_id": m.Requests.SeerrUser, "can_edit": !a.Devices.Is(userFrom(r).Name)})
+}
+
+// approversPut: PUT /api/owner/media/approvers {approvers: [{seerr_id, account}]}
+func (a *App) approversPut(w http.ResponseWriter, r *http.Request) {
+	m := a.media()
+	if m == nil || m.Requests == nil {
+		fail(w, 404, "Requests aren't set up. Add media.requests to titan.yaml.")
+		return
+	}
+	if a.Devices.Is(userFrom(r).Name) {
+		fail(w, 403, "A tablet can't change who approves. Do it on your own phone or computer.")
+		return
+	}
+	var b struct {
+		Approvers []Approver `json:"approvers"`
+	}
+	if readJSON(r, &b) != nil || len(b.Approvers) > 100 {
+		fail(w, 400, "Send the list of approvers.")
+		return
+	}
+	out := []Approver{}
+	for _, ap := range b.Approvers {
+		ap.Account = strings.ToLower(strings.TrimSpace(ap.Account))
+		if ap.SeerrID < 1 || ap.SeerrID == m.Requests.SeerrUser {
+			fail(w, 400, "The Family account can't approve its own asks.")
+			return
+		}
+		if ap.Account == "" {
+			fail(w, 400, fmt.Sprintf("Seerr user %d needs the T.I.T.A.N account they sign in with.", ap.SeerrID))
+			return
+		}
+		if a.Devices.Is(ap.Account) {
+			fail(w, 400, "A tablet can't be an approver. Pick the person's own account.")
+			return
+		}
+		out = append(out, ap)
+	}
+	v, _ := json.Marshal(out)
+	if err := a.DB.SetSetting(r.Context(), settingApprovers, string(v)); err != nil {
+		fail(w, 500, "Couldn't save: "+err.Error())
+		return
+	}
+	slog.Info("media approvers changed", "by", userFrom(r).Name, "count", len(out))
+	writeJSON(w, 200, map[string]any{"ok": true, "approvers": out})
 }
 
 func (a *App) seesNames(u agent.User) bool {

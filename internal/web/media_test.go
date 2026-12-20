@@ -103,6 +103,8 @@ func (f *fakeMedia) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/seerr/api/v1/request/"), "/")
 		f.answers = append(f.answers, parts[0]+" "+parts[1]+" as "+r.Header.Get("X-Api-User"))
 		io.WriteString(w, `{}`)
+	case r.URL.Path == "/seerr/api/v1/user":
+		io.WriteString(w, `{"results":[{"id":1,"displayName":"Wizard","permissions":2},{"id":7,"displayName":"Family","permissions":32},{"id":9,"plexUsername":"Kim","permissions":32},{"id":11,"displayName":"Rick R","email":"rick@example.com","permissions":48}]}`)
 	case r.URL.Path == "/seerr/api/v1/tv/2":
 		io.WriteString(w, `{"id":2,"name":"Moana Show","firstAirDate":"2026-01-01"}`)
 	case r.URL.Path == "/seerr/api/v1/movie/2", r.URL.Path == "/seerr/api/v1/movie/5":
@@ -125,7 +127,7 @@ func mediaWorld(t *testing.T) (*world, *fakeMedia) {
 	w.app.Cfg.Media = &config.Media{Audience: config.Family, Names: config.Owner,
 		Tautulli: &config.Source{URL: s.URL + "/taut", KeyEnv: "TEST_TAUT"},
 		Seerr:    &config.Source{URL: s.URL + "/seerr", KeyEnv: "TEST_SEERR"},
-		Requests: &config.Requests{Audience: config.Family, SeerrUser: 7, PerHour: 2, Approvers: []string{"kim"}, ApproveAs: 1}}
+		Requests: &config.Requests{Audience: config.Family, SeerrUser: 7, PerHour: 2, ApproveAs: 1}}
 	return w, f
 }
 
@@ -307,6 +309,29 @@ func TestTitan_MediaPageServedForFrames(t *testing.T) {
 func TestTitan_OnlyApproversAnswerAndOnlyFamilyAsks(t *testing.T) {
 	w, f := mediaWorld(t)
 	yes := map[string]any{"yes": true}
+	wiz := w.login("wizard")
+	// the owner picks approvers on the page: Seerr users, matched to accounts
+	code, b := wiz.do("GET", "/api/owner/media/approvers", nil)
+	if code != 200 {
+		t.Fatalf("approvers: %d %v", code, b)
+	}
+	rows := map[float64]map[string]any{}
+	for _, x := range b["users"].([]any) {
+		m := x.(map[string]any)
+		rows[m["seerr_id"].(float64)] = m
+	}
+	if rows[9]["account"] != "kim" || rows[9]["account_exists"] != true || rows[7]["family"] != true || rows[11]["manages_all_in_seerr"] != true || rows[11]["account_exists"] != false {
+		t.Fatalf("rows: %v", rows)
+	}
+	if code, _ := wiz.do("PUT", "/api/owner/media/approvers", map[string]any{"approvers": []map[string]any{{"seerr_id": 7, "account": "sam"}}}); code != 400 {
+		t.Fatalf("family account as approver: %d", code)
+	}
+	if code, _ := w.login("kim").do("PUT", "/api/owner/media/approvers", map[string]any{"approvers": []map[string]any{{"seerr_id": 9, "account": "kim"}}}); code != 403 {
+		t.Fatalf("non-owner edited approvers: %d", code)
+	}
+	if code, _ := wiz.do("PUT", "/api/owner/media/approvers", map[string]any{"approvers": []map[string]any{{"seerr_id": 9, "account": "Kim"}}}); code != 200 {
+		t.Fatalf("save: %d", code)
+	}
 	if code, _ := w.login("sam").do("POST", "/api/media/requests/21/answer", yes); code != 403 {
 		t.Fatalf("family member who isn't an approver answered: %d", code)
 	}

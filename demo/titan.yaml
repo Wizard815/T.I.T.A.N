@@ -32,7 +32,7 @@ pipeline:
 media:                  # the Plex and Requests pages (/plex, /requests)
   audience: family
   names: owner
-  requests: {seerr_user: 7, per_hour: 5, approvers: [sam]}
+  requests: {seerr_user: 7, per_hour: 5}
 room:
   words: [grobble]
 discover:

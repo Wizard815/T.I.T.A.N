@@ -167,19 +167,43 @@ func addMedia(m *http.ServeMux) {
 				films[i].State = 2
 			}
 		}
-		asked = append(asked, map[string]any{"status": 1, "createdAt": time.Now().UTC().Format(time.RFC3339), "media": map[string]any{"tmdbId": int(id), "mediaType": b["mediaType"], "status": 2}, "requestedBy": map[string]int{"id": 7}})
+		asked = append(asked, map[string]any{"id": 100 + len(asked), "status": 1, "createdAt": time.Now().UTC().Format(time.RFC3339), "media": map[string]any{"tmdbId": int(id), "mediaType": b["mediaType"], "status": 2}, "requestedBy": map[string]int{"id": 7}})
 		w.WriteHeader(201)
 		w.Write([]byte(`{}`))
 	})
 	m.HandleFunc("GET /seerr/api/v1/request", func(w http.ResponseWriter, r *http.Request) {
 		mediaMu.Lock()
 		defer mediaMu.Unlock()
-		out := []map[string]any{{"status": 2, "createdAt": "2026-12-18T19:00:00Z", "media": map[string]any{"tmdbId": 5, "mediaType": "tv", "status": 3}, "requestedBy": map[string]int{"id": 7}},
-			{"status": 5, "createdAt": "2026-12-12T19:00:00Z", "media": map[string]any{"tmdbId": 2, "mediaType": "movie", "status": 5}, "requestedBy": map[string]int{"id": 7}}}
+		out := []map[string]any{{"id": 2, "status": 2, "createdAt": "2026-12-18T19:00:00Z", "media": map[string]any{"tmdbId": 5, "mediaType": "tv", "status": 3}, "requestedBy": map[string]int{"id": 7}},
+			{"id": 1, "status": 5, "createdAt": "2026-12-12T19:00:00Z", "media": map[string]any{"tmdbId": 2, "mediaType": "movie", "status": 5}, "requestedBy": map[string]int{"id": 7}}}
 		for i := len(asked) - 1; i >= 0; i-- {
 			out = append([]map[string]any{asked[i]}, out...)
 		}
 		json.NewEncoder(w).Encode(map[string]any{"results": out})
+	})
+	m.HandleFunc("GET /seerr/api/v1/request/{id}", func(w http.ResponseWriter, r *http.Request) {
+		mediaMu.Lock()
+		defer mediaMu.Unlock()
+		for _, q := range asked {
+			if fmt.Sprint(q["id"]) == r.PathValue("id") {
+				json.NewEncoder(w).Encode(q)
+				return
+			}
+		}
+		w.WriteHeader(404)
+	})
+	m.HandleFunc("POST /seerr/api/v1/request/{id}/{verb}", func(w http.ResponseWriter, r *http.Request) {
+		mediaMu.Lock()
+		defer mediaMu.Unlock()
+		for _, q := range asked {
+			if fmt.Sprint(q["id"]) == r.PathValue("id") {
+				q["status"] = map[string]int{"approve": 2, "decline": 3}[r.PathValue("verb")]
+			}
+		}
+		w.Write([]byte(`{}`))
+	})
+	m.HandleFunc("GET /seerr/api/v1/user", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"results":[{"id":1,"displayName":"Wizard","permissions":2},{"id":7,"displayName":"Family","permissions":32},{"id":9,"displayName":"Sam","permissions":32},{"id":11,"displayName":"Alex","permissions":48}]}`))
 	})
 	m.HandleFunc("GET /seerr/imageproxy/tmdb/t/p/w300_and_h450_face/{file}", func(w http.ResponseWriter, r *http.Request) {
 		var id int

@@ -37,7 +37,6 @@ ever reaches the tablet.
        audience: family      # who may ask
        seerr_user: 7         # the Family account's Seerr id
        per_hour: 5           # asks per T.I.T.A.N account (each tablet) per hour
-       approvers: [madi]     # T.I.T.A.N accounts (besides owners) that may approve or decline
        # approve_as: 1       # the Seerr user that approves (needs Manage Requests); 1 = Seerr's admin
    ```
 
@@ -47,13 +46,20 @@ ever reaches the tablet.
 ## Who says yes
 
 Seerr's **Manage Requests** lets someone approve anyone's requests, and it
-can't be limited to one requester. So leave it off for family, and list them
-under `approvers` instead. On the Requests page, owners and approvers get
-**Approve** and **Decline** on the Family account's asks that are still
-waiting, and nothing else: T.I.T.A.N checks in Seerr that the request came
-from `seerr_user` and is still waiting, then answers it as `approve_as`.
-Approvers need their own T.I.T.A.N account (or Authentik sign-in). A device
-never approves unless it has the owner role, like the Household tablet.
+can't be limited to one requester. So T.I.T.A.N keeps its own list.
+
+An owner opens **Requests** on a computer and finds **Who can approve Family
+asks** at the bottom: every Seerr user, with a tick box and the T.I.T.A.N
+account they sign in with (filled in when a name matches). Tick, check the
+account, **Save**. The page says when someone has no T.I.T.A.N account yet,
+and when they can approve anyone's asks in Seerr itself (admin or Manage
+Requests there).
+
+Ticked people and owners get **Approve** and **Decline** on the Family
+account's asks that are still waiting, and nothing else: T.I.T.A.N checks in
+Seerr that the request came from `seerr_user` and is still waiting, then
+answers it as `approve_as`. A tablet never approves unless it has the owner
+role (the Household tablet), and never changes the list.
 
 ## On a tablet (Home Assistant)
 

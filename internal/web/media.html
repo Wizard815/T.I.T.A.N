@@ -72,6 +72,8 @@
   .asked { display:grid; gap:8px; }
   .asked .row { display:grid; grid-template-columns:44px 1fr auto; gap:12px; align-items:center; padding:8px 10px; }
   .asked .poster { width:44px; height:66px; }
+  table.appr { width:100%; border-collapse:collapse; } .appr th, .appr td { text-align:left; padding:8px 6px; border-top:1px solid var(--line); vertical-align:middle; } .appr th { color:var(--muted); font-weight:500; border-top:0; font-size:.85rem; }
+  .appr input[type=checkbox] { width:28px; height:28px; min-height:0; accent-color:var(--accent); } .appr input[type=text] { width:100%; max-width:220px; } .appr .n { color:var(--muted); font-size:.85rem; }
   .answer { display:flex; gap:8px; margin-top:6px; justify-content:flex-end; }
   .signin { max-width:440px; margin:60px auto; padding:20px; }
 </style>
@@ -135,6 +137,12 @@
     <section>
       <h2>Asked for from here <span id="left" class="pill"></span></h2>
       <div id="asked" class="asked"></div>
+    </section>
+    <section id="approversBox" class="hidden">
+      <h2>Who can approve Family asks</h2>
+      <p class="msg">Ticked people get Approve and Decline here, for the Family account's asks only. They sign in to T.I.T.A.N with the account on their row. Owners can always approve.</p>
+      <div class="card" style="padding:4px 12px"><table class="appr"><thead><tr><th scope="col">Can approve</th><th scope="col">Seerr user</th><th scope="col">T.I.T.A.N account</th><th scope="col">Note</th></tr></thead><tbody id="apprRows"></tbody></table></div>
+      <p><button type="button" id="apprSave">Save who can approve</button> <span id="apprMsg" class="msg" role="status" aria-live="polite"></span></p>
     </section>
   </div>
 </main>
@@ -329,6 +337,32 @@ function answerButtons(r) {
              el('button', { type: 'button', class: 'quiet', onclick: () => go(false), 'aria-label': 'Decline ' + r.title }, 'Decline'));
   return box;
 }
+async function loadApprovers() {
+  let d;
+  try { d = await api('/api/owner/media/approvers'); }
+  catch (e) { $('apprMsg').textContent = e.message; $('apprMsg').className = 'msg bad'; return; }
+  $('apprSave').classList.toggle('hidden', !d.can_edit);
+  $('apprRows').replaceChildren(...d.users.map(u => {
+    const id = 'ap' + u.seerr_id;
+    const box = el('input', { type: 'checkbox', id, 'data-id': u.seerr_id, disabled: u.family || !d.can_edit });
+    box.checked = !!u.ticked;
+    const acct = el('input', { type: 'text', 'aria-label': 'T.I.T.A.N account for ' + u.name, value: u.account || '', disabled: u.family || !d.can_edit, placeholder: 'their account' });
+    box._acct = acct;
+    const notes = [];
+    if (u.family) notes.push('The Family account itself');
+    else {
+      if (u.account && !u.account_exists) notes.push('No T.I.T.A.N account by that name yet');
+      if (!u.account) notes.push('Type their T.I.T.A.N account to tick them');
+      if (u.manages_all_in_seerr) notes.push('Can also approve anyone\'s asks in Seerr itself (Manage Requests or admin there)');
+    }
+    return el('tr', {}, el('td', {}, box), el('td', {}, el('label', { for: id }, u.name), el('div', { class: 'n' }, 'Seerr #' + u.seerr_id)), el('td', {}, acct), el('td', { class: 'n' }, notes.join('. ')));
+  }));
+}
+$('apprSave').addEventListener('click', async () => {
+  const list = [...document.querySelectorAll('#apprRows input[type=checkbox]')].filter(b => b.checked).map(b => ({ seerr_id: Number(b.dataset.id), account: b._acct.value.trim() }));
+  try { await api('/api/owner/media/approvers', { method: 'PUT', body: { approvers: list } }); $('apprMsg').textContent = 'Saved. ' + list.length + (list.length === 1 ? ' person' : ' people') + ' can approve.'; $('apprMsg').className = 'msg good'; loadApprovers(); }
+  catch (e) { $('apprMsg').textContent = e.message; $('apprMsg').className = 'msg bad'; }
+});
 $('searchForm').addEventListener('submit', e => { e.preventDefault(); search($('q').value.trim()); });
 $('trending').addEventListener('click', () => { $('q').value = ''; search(''); });
 
@@ -354,6 +388,7 @@ async function start() {
     document.title = 'T.I.T.A.N · Requests'; $('title').textContent = 'Ask for a film or show';
     $('reqView').classList.remove('hidden');
     search(''); loadAsked(); timers.push(setInterval(loadAsked, 60000));
+    if (me.role === 'owner') { $('approversBox').classList.remove('hidden'); loadApprovers(); }
   }
 }
 start();
