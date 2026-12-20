@@ -112,10 +112,6 @@
     .top2 { grid-template-columns:minmax(0,1fr); }
     .chat .wrap { gap:6px; padding-top:6px; padding-bottom:6px; }
     .ask input { min-height:44px; } .ask button { min-width:64px; }
-    /* a wall tablet shows both chats at once, one above the other */
-    body.both .chat { height:72vh; } body.both .tabs { display:none; }
-    body.both .panes { grid-template-rows:minmax(0,1fr) minmax(0,1fr); gap:8px; }
-    body.both .pane.off { display:flex; } body.both .pane h2 { display:flex; }
   }
 
   /* 3. the uptime list, by type */
@@ -185,6 +181,61 @@
     .confirm > span:first-child { flex:1; min-width:0; }
   }
 
+  /* ---- the touch layout: wall tablets and touchscreens (body.touch) ----
+     FAITH's dark kiosk colours, 48px+ targets, nothing that needs hover.
+     Landscape: chats on the left, the board on the right. Portrait: chats
+     on top, the board below. The page itself doesn't scroll; each side does. */
+  body.touch {
+    --bg:#18110C; --card:#241A13; --panel:#130d09; --ink:#f3e6d3; --head:#f0c879; --muted:#ae9a82; --line:#4a3a2c;
+    --accent:#DEB25A; --accent-ink:#1a1208; --track:#33261b; --bad:#ef8070; --good:#9bd67f; --warn:#f0a64a;
+    color-scheme:dark; font-size:17px;
+  }
+  html:has(body.touch), body.touch #boardView { background:#18110C; }
+  body.touch button, body.touch input, body.touch select { min-height:48px; font-size:1rem; }
+  body.touch nav button, body.touch nav a { min-height:48px; padding:6px 14px; font-size:.95rem; }
+  body.touch nav a { display:inline-flex; align-items:center; }
+  body.touch .pill { font-size:.9rem; padding:3px 12px; }
+  body.touch .wrap { max-width:none; }
+  body.touch #boardView:not(.hidden) { position:fixed; top:var(--hh, 64px); left:0; right:0; bottom:0; display:grid; grid-template-columns:minmax(360px, 2fr) 3fr; }
+  body.touch .chat { height:auto; min-height:0; border-bottom:0; border-right:1px solid var(--line); }
+  body.touch .chat .wrap { padding:10px 12px; }
+  body.touch .tabs { display:none; }
+  body.touch .panes { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,3fr) minmax(0,2fr); gap:10px; }
+  body.touch .pane.off { display:flex; }
+  body.touch .pane h2 { display:flex; font-size:.8rem; }
+  body.touch .b { font-size:1rem; padding:8px 12px; max-width:90%; }
+  body.touch .b .more button, body.touch .acts button, body.touch .acts a.open { min-height:48px; padding:4px 14px; font-size:.92rem; }
+  body.touch .confirm { padding:10px; gap:10px; font-size:1.05rem; }
+  body.touch .confirm > span:first-child { flex-basis:100%; font-weight:600; }
+  body.touch .confirm button { min-height:60px; min-width:120px; font-size:1.15rem; flex:1; }
+  body.touch .ask input { min-height:52px; } body.touch .ask button { min-width:96px; }
+  body.touch .irc { font-size:.95rem; } body.touch .irc .rm { opacity:.8; min-height:40px; }
+  body.touch main { overflow-y:auto; padding:12px 14px 24px; display:flex; flex-direction:column; gap:12px; }
+  body.touch main > #groups { order:1; } body.touch main > .top2 { order:2; margin:0; }
+  body.touch .strip { display:flex; }
+  body.touch .chips { display:flex; }
+  body.touch .group > summary { min-height:48px; font-size:.85rem; }
+  body.touch .rows { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:10px; border:0; background:none; }
+  body.touch .row { display:flex; flex-direction:column; align-items:stretch; gap:8px; padding:12px; border:1px solid var(--line); border-left:6px solid var(--good); border-radius:12px; background:var(--card); }
+  body.touch .row:first-child { border-top:1px solid var(--line); }
+  body.touch .row:has(.st.down) { border-left-color:var(--bad); } body.touch .row:has(.st.knock), body.touch .row:has(.st.warn) { border-left-color:var(--warn); } body.touch .row:has(.st.pending) { border-left-color:var(--muted); }
+  body.touch .row .st { font-size:1rem; font-weight:600; } body.touch .row .st i { width:14px; height:14px; }
+  body.touch .what b { font-size:1.1rem; } body.touch .what .mst { display:none; }
+  body.touch .beats { display:none; } body.touch .pct { display:none; }
+  body.touch .acts { justify-content:flex-start; margin-top:auto; } body.touch .lg { display:inline; } body.touch .sh { display:none; }
+  body.touch .feed { max-height:none; } body.touch .feed li { padding:6px 0; }
+  body.touch .top2 { grid-template-columns:minmax(0,1fr); }
+  @media (orientation: portrait) {
+    body.touch #boardView:not(.hidden) { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,55fr) minmax(0,45fr); }
+    body.touch .chat { border-right:0; border-bottom:1px solid var(--line); }
+    body.touch .rows { grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); }
+  }
+  .strip { display:none; align-items:center; gap:12px; padding:14px 16px; border-radius:12px; border:1px solid var(--good); color:var(--good); background:var(--card); font-size:1.15rem; font-weight:600; }
+  .strip.bad { border-color:var(--bad); color:var(--bad); } .strip.look { border-color:var(--warn); color:var(--warn); }
+  .strip .why { color:var(--ink); font-weight:400; font-size:.95rem; }
+  .chips { display:none; gap:8px; flex-wrap:wrap; }
+  .chips button { min-height:48px; font-weight:500; }
+
   dialog { max-width:620px; width:calc(100% - 32px); background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:10px; padding:16px; }
   dialog::backdrop { background:rgba(0,0,0,.55); }
   .tl { list-style:none; padding:0; margin:10px 0 0; max-height:45vh; overflow-y:auto; }
@@ -206,6 +257,7 @@
     <button class="quiet hidden" data-view="owner" id="ownerTab">Owner</button>
     <button class="quiet hidden" data-view="auto" id="autoTab" title="Wizard's machines, from A.U.T.O">A.U.T.O</button>
     <button class="quiet hidden" id="quietAll" title="Stop alerts and automatic fixes while you work on things">🤫 Quiet all</button>
+    <button class="quiet" id="uiSwitch" aria-pressed="false" title="Switch between the touch layout and the computer layout">🖐 Touch layout</button>
     <button class="quiet" data-view="account" id="accountTab">Account</button>
     <button class="quiet" id="signout">Sign out</button>
   </nav>
@@ -236,6 +288,7 @@
         <div class="pane" id="paneMe">
           <h2><span>You and T.I.T.A.N</span><span id="chatWho">only you see this</span></h2>
           <div class="log" id="log" role="log" aria-live="polite"></div>
+          <div class="chips" id="chips" aria-label="Quick questions"></div>
           <form class="ask" id="chatForm">
             <input id="chatText" maxlength="2000" autocomplete="off" aria-label="Message to T.I.T.A.N" placeholder="What's wrong? (the game server won't start)">
             <button type="submit" id="chatSend">Send</button>
@@ -253,6 +306,7 @@
     </div>
   </section>
   <main class="wrap">
+    <div class="strip" id="strip" role="status" aria-live="polite"></div>
     <div class="top2">
       <details class="srv hidden" id="srv" open><summary id="srvSum" aria-label="The server right now">Server</summary><div id="srvBody"></div></details>
       <section class="actp" id="actp" aria-label="Activity and media">
@@ -425,6 +479,7 @@ async function loadBoard() {
     look ? el('span', { class: 'pill warn' }, look + ' need a look') : null,
     allQuiet ? el('span', { class: 'pill' }, '🤫 quiet') : null,
     last ? el('span', { class: 'pill' }, 'checked ' + ago(last)) : null].filter(Boolean));
+  touchExtras(down, knock, look);
   const groups = {};
   for (const c of cards) (groups[c.group] ||= []).push(c);
   const order = { down: 0, knock: 1, warn: 2, pending: 3, up: 4 };
@@ -454,6 +509,41 @@ async function loadBoard() {
   if (!cards.length) out.push(el('p', { class: 'hint' }, 'Nothing to show yet. Ask Wizard which services you can see.'));
   $('groups').replaceChildren(...out);
 }
+
+// The touch layout's status strip and quick questions.
+function touchExtras(down, knock, look) {
+  const broken = cards.filter(c => c.status === 'down' && !c.cause);
+  const s = $('strip');
+  s.className = 'strip' + (down ? ' bad' : look ? ' look' : '');
+  s.replaceChildren(down ? '🔴 ' + down + ' down' : look ? '🟡 ' + look + ' need a look' : '✅ All good',
+    el('span', { class: 'why' }, down ? broken.slice(0, 4).map(c => c.name).join(', ') + (knock ? ' · ' + knock + ' more waiting on those' : '') : cards.length + ' services checked'));
+  const ask = q => el('button', { class: 'quiet', onclick: () => send(q) }, q);
+  $('chips').replaceChildren(ask('Is anything down?'), ...broken.slice(0, 2).map(c => ask("What's wrong with " + c.name + '?')));
+}
+
+// Which layout: ?ui=touch|desktop wins (and is remembered), then the
+// switch's last choice, then touch for tablets (device keys) and
+// touchscreens, the computer layout for the rest.
+function pickUI() {
+  const forced = new URLSearchParams(location.search).get('ui');
+  if (forced === 'touch' || forced === 'desktop') { try { localStorage.setItem('titan.ui', forced); } catch {} }
+  let saved = null; try { saved = localStorage.getItem('titan.ui'); } catch {}
+  const touch = saved ? saved === 'touch' : !!(me && me.device) || matchMedia('(pointer: coarse)').matches;
+  setUI(touch);
+}
+function setUI(touch) {
+  document.body.classList.toggle('touch', touch);
+  $('uiSwitch').setAttribute('aria-pressed', String(touch));
+  $('uiSwitch').textContent = touch ? '🖥 Computer layout' : '🖐 Touch layout';
+  measureHeader();
+}
+function measureHeader() { document.body.style.setProperty('--hh', document.querySelector('header.top').offsetHeight + 'px'); }
+new ResizeObserver(measureHeader).observe(document.querySelector('header.top'));
+$('uiSwitch').addEventListener('click', () => {
+  const touch = !document.body.classList.contains('touch');
+  try { localStorage.setItem('titan.ui', touch ? 'touch' : 'desktop'); } catch {}
+  setUI(touch);
+});
 
 function row(c) {
   const st = stateOf(c);
@@ -978,7 +1068,7 @@ async function start() {
   try { $('srv').open = localStorage.getItem('titan.srv') !== '0'; } catch {}
   if (me.faith_url) { $('faith').href = me.faith_url; $('faith').classList.remove('hidden'); } else $('faith').classList.add('hidden');
   $('accountTab').classList.toggle('hidden', !!me.device);
-  document.body.classList.toggle('both', !!me.device);
+  pickUI();
   $('chatWho').textContent = me.device ? 'everyone at this tablet sees this' : 'only you see this';
   const picks = me.device ? [] : (me.devices || []);
   $('auditp').classList.toggle('hidden', !me.device && !picks.length);

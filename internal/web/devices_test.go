@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"strings"
@@ -466,5 +467,21 @@ func TestTitan_ChatsAreDroppedAfterThreeDays(t *testing.T) {
 	}
 	if _, ch := k2.do("GET", "/api/chats", nil); len(ch["turns"].([]any)) != 0 {
 		t.Fatalf("saved chats go too: %v", ch)
+	}
+}
+
+func TestTitan_PageHasATouchLayout(t *testing.T) {
+	w := newWorld(t)
+	resp, err := http.Get(w.srv.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var b strings.Builder
+	io.Copy(&b, resp.Body)
+	for _, want := range []string{"body.touch", `id="uiSwitch"`, "me.device", "(pointer: coarse)", "get('ui')", "#DEB25A"} {
+		if !strings.Contains(b.String(), want) {
+			t.Fatalf("the page misses %q (touch layout for tablets, ?ui= switch)", want)
+		}
 	}
 }
