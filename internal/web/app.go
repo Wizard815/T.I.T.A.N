@@ -87,6 +87,8 @@ type App struct {
 	upAt      map[string]time.Time // service id -> when the board last saw it come back
 	room      room
 	upCache   uptimeCache // the board's uptime numbers, see uptimes
+	mediaOnce sync.Once
+	mcache    *mediaCache // the Plex and Requests pages, see media.go
 }
 
 var labels = map[string]string{

@@ -65,18 +65,9 @@ func main() {
 	go func() { log.Fatal(http.ListenAndServe(ampAddr, amp)) }()
 
 	m := http.NewServeMux()
-	m.HandleFunc("GET /tautulli/api/v2", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("cmd") == "get_recently_added" {
-			w.Write([]byte(`{"response":{"data":{"recently_added":[{"title":"Dune: Part Two","media_type":"movie"},{"title":"Ep","grandparent_title":"The Bear","media_type":"episode","parent_media_index":"3","media_index":"1"}]}}}`))
-			return
-		}
-		w.Write([]byte(`{"response":{"data":{"stream_count":"2","stream_count_transcode":1}}}`))
-	})
+	addMedia(m) // Tautulli and Seerr for the Plex and Requests pages (media.go)
 	m.HandleFunc("GET /sab/api", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"queue":{"status":"Downloading","paused":false,"speed":"8.2 M","noofslots":2,"timeleft":"0:14:10"}}`))
-	})
-	m.HandleFunc("GET /seerr/api/v1/request/count", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"pending":1,"processing":2}`))
 	})
 	m.HandleFunc("GET /sonarr/api/v3/queue", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"totalRecords":2,"records":[

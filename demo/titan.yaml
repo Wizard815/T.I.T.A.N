@@ -29,6 +29,10 @@ pipeline:
   sonarr: {url: "http://127.0.0.1:9900/sonarr"}
   sabnzbd: {url: "http://127.0.0.1:9900/sab"}
   tautulli: {url: "http://127.0.0.1:9900/tautulli"}
+media:                  # the Plex and Requests pages (/plex, /requests)
+  audience: family
+  names: owner
+  requests: {seerr_user: 7, per_hour: 5}
 room:
   words: [grobble]
 discover:

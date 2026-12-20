@@ -105,3 +105,30 @@ func TestConfig_ExampleParses(t *testing.T) {
 		t.Fatalf("titan.example.yaml: %v", err)
 	}
 }
+
+func TestConfig_MediaDefaultsAndChecks(t *testing.T) {
+	base := "argos: {url: http://a}\nmodels: {guard: g, agent: a}\nhands: {url: http://h}\npipeline:\n  tautulli: {url: http://t, key_env: T}\n  seerr: {url: http://s, key_env: S}\n"
+	c, err := Parse([]byte(base + "media:\n  requests: {seerr_user: 7}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := c.Media
+	if m.Audience != Family || m.Names != Owner || m.Tautulli.URL != "http://t" || m.Seerr.URL != "http://s" || m.Requests.Audience != Family || m.Requests.PerHour != 5 {
+		t.Fatalf("defaults: %+v %+v", m, m.Requests)
+	}
+	if c, err := Parse([]byte(base + "media: {names: off}\n")); err != nil || c.Media.Names != "off" {
+		t.Fatalf("names off: %v", err)
+	}
+	for _, bad := range []string{
+		"media:\n  requests: {}\n",
+		"media: {audience: kids}\n",
+		"media:\n  requests: {seerr_user: 7, per_hour: 500}\n",
+	} {
+		if _, err := Parse([]byte(base + bad)); err == nil {
+			t.Fatalf("should refuse %q", bad)
+		}
+	}
+	if _, err := Parse([]byte("argos: {url: http://a}\nmodels: {guard: g, agent: a}\nhands: {url: http://h}\nmedia:\n  requests: {seerr_user: 7}\n")); err == nil {
+		t.Fatal("requests without seerr should be refused")
+	}
+}
