@@ -130,8 +130,12 @@ func (o HomeAssistant) Check(ctx context.Context, c *http.Client) Result {
 		sum += " is " + strings.ToLower(strings.ReplaceAll(cfg.State, "_", " "))
 	}
 	sum += fmt.Sprintf(": %d entities, %d unavailable", len(states), nDead)
-	if cams > 0 {
+	if len(camsDown) > 0 {
 		sum += fmt.Sprintf("; %d of %d cameras down", len(camsDown), cams)
+	} else if cams == 1 {
+		sum += "; 1 camera up"
+	} else if cams > 1 {
+		sum += fmt.Sprintf("; all %d cameras up", cams)
 	}
 	r.Summary = sum
 	if len(camsDown) > 0 {
