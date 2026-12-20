@@ -195,6 +195,15 @@ func serve(cfgPath, dataPath string, d *db.DB, a *auth.Auth) error {
 		ModelCalls: modelCalls,
 		Authentik:  auth.Authentik{Secret: os.Getenv("TITAN_AUTHENTIK_GATE_SECRET"), Names: auth.ParseNames(os.Getenv("TITAN_AUTHENTIK_USERS"))},
 	}
+	if app.Devices, err = web.DevicesFromEnv(os.Environ(), os.Getenv); err != nil {
+		return err
+	}
+	if err := app.SyncDevices(ctx); err != nil {
+		return err
+	}
+	if app.FrameAncestors, err = web.ParseOrigins(os.Getenv("TITAN_FRAME_ANCESTORS")); err != nil {
+		return err
+	}
 	if o := cfg.Overseer; o != nil {
 		if app.OverseerToken = os.Getenv(o.TokenEnv); app.OverseerToken == "" {
 			slog.Warn("overseer.url is set but its token is empty, so house_history is off: make one with `docker exec overseer /overseer token add titan lookup` and put it in " + o.TokenEnv)
@@ -208,6 +217,13 @@ func serve(cfgPath, dataPath string, d *db.DB, a *auth.Auth) error {
 	}
 	if d, err := time.ParseDuration(os.Getenv("TITAN_RECHECK")); err == nil && d > 0 {
 		app.Recheck = d // a lab or demo running faster than real time
+	}
+	if v := os.Getenv("TITAN_CHAT_KEEP"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			return fmt.Errorf("TITAN_CHAT_KEEP: %q isn't a time like 72h", v)
+		}
+		app.ChatKeep = d
 	}
 	if d, err := time.ParseDuration(os.Getenv("TITAN_HEAL_EVERY")); err == nil && d > 0 {
 		app.HealEvery = d

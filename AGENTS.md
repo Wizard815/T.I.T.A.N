@@ -18,7 +18,8 @@ T.I.T.A.N (Timely Intelligence for Tasks, Answers, and Navigation) is a status b
 ## Rules
 
 - **No shell, ever.** Fixes are the named actions in `internal/config` and the ops in `internal/hands`. A new fix means a new named action, checked in titan and again in titan-hands.
-- **Guard first, allowlist always.** Every chat message goes through `Agent.Check`. The guard fails closed (ask_owner). The allowlist, not the guard, is what keeps things safe.
+- **Guard first, allowlist always.** Every chat message goes through `Agent.Check`. The one exception is the quick path (`internal/agent/quick.go`): a plain status question about exactly one service the person can see is answered by code from their own status, with no model, no tools and no fix; fix words, risky words, or a down service they may fix send it through the guard. The guard fails closed (ask_owner). The allowlist, not the guard, is what keeps things safe.
+- **No fix for a service that is up** unless the person says something is wrong with it (`Agent.unasked`): a status question never brings an offer, whatever the helper tries.
 - **Changing actions need the person's Yes**, checked against their role again when they press it. The one exception is self-heal (`heal`): after triage, T.I.T.A.N may start or restart a listed service that went down, once an hour, never a found container, never while it is quiet. Triage only picks from the fixes it is handed. It waits `heal_wait` (3m) first, skips the model when there is no fix to pick or the service is on `down_ok`, and caps the answer (300 tokens, thinking off).
 - **The room is public to everyone signed in.** `/titan` there runs as `RoomUser` (friend at most, no personal services, its own history). Never give it the asker's role or private history.
 - **Runs (grants) are owner powers on one service only.** `App.sees`/`App.allows` are the one place they apply; never in the room, never on personal services or found containers. A reset's `changeme` blocks every route but `/api/me`, `/api/logout` and `/api/first`, and runs out after a day.
@@ -27,6 +28,7 @@ T.I.T.A.N (Timely Intelligence for Tasks, Answers, and Navigation) is a status b
 - **`house_history` looks things up in Overseer** with a lookup token (catch-up, then search of house sources only). Owner by default, never the room; non-owners never get hits about services they can't see.
 - **The A.U.T.O tab is owners only** (`/api/owner/auto/*`), never the room. A.U.T.O keeps its own list and Yes; T.I.T.A.N only passes the owner's name with the answer.
 - **Gateway callers act as `gateway:<caller>`** with the role from `TITAN_GATEWAY_ROLE_<CALLER>` and the room's limits (no personal services). Only keys with the approve scope get the `fix` op, and the fix still goes through `Decide`. Keep `internal/gateway` identical across the three apps.
+- **Devices (tablets, Home Assistant) are their own accounts** from `TITAN_DEVICE_KEY_<NAME>` / `TITAN_DEVICE_ROLE_<NAME>` (`internal/web/devices.go`, [docs/devices.md](docs/devices.md)). Never a person's account or role; never account or password changes, whatever the role; their fixes wait for their own Yes. `/api/v1/*` takes the key as a Bearer token; owners read a device's audit, never a person's chats.
 - **Models are Argos names** (`titan-guard`, `titan-agent`, `titan-fallback`); pick real models in Argos.
 - Secrets in env vars only. Dependencies pinned.
 - New behaviour gets a test (`go test ./...`); security rules especially. Test names: `TestTitan_*`, `TestHands_*`, `TestConfig_*`, `TestGateway_*`.

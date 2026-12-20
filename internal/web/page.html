@@ -64,8 +64,11 @@
   .feed { list-style:none; margin:0; padding:0; max-height:170px; overflow-y:auto; }
   .feed li { padding:2px 0; border-top:1px solid var(--line); display:grid; grid-template-columns:48px minmax(0,1fr); gap:6px; cursor:pointer; }
   .feed li:first-child { border-top:none; }
+  .feed li.hint { display:block; cursor:default; }
   .feed .t { color:var(--muted); } .feed .need { color:var(--warn); } .feed .bot { color:var(--accent); } .feed b { color:var(--head); font-weight:600; }
   .feed .mrow { display:flex; justify-content:space-between; gap:8px; padding:2px 0; border-top:1px solid var(--line); } .feed .mrow span:last-child { color:var(--muted); text-align:right; }
+  .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  .b.past { opacity:.7; }
   .srv { margin:0; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:2px 8px; font-size:.72rem; font-variant-numeric:tabular-nums; }
   .srv summary { cursor:pointer; color:var(--muted); min-height:22px; display:flex; align-items:center; gap:10px; white-space:nowrap; overflow:hidden; }
   .srv summary b { color:var(--ink); font-weight:600; }
@@ -109,6 +112,10 @@
     .top2 { grid-template-columns:minmax(0,1fr); }
     .chat .wrap { gap:6px; padding-top:6px; padding-bottom:6px; }
     .ask input { min-height:44px; } .ask button { min-width:64px; }
+    /* a wall tablet shows both chats at once, one above the other */
+    body.both .chat { height:72vh; } body.both .tabs { display:none; }
+    body.both .panes { grid-template-rows:minmax(0,1fr) minmax(0,1fr); gap:8px; }
+    body.both .pane.off { display:flex; } body.both .pane h2 { display:flex; }
   }
 
   /* 3. the uptime list, by type */
@@ -199,7 +206,7 @@
     <button class="quiet hidden" data-view="owner" id="ownerTab">Owner</button>
     <button class="quiet hidden" data-view="auto" id="autoTab" title="Wizard's machines, from A.U.T.O">A.U.T.O</button>
     <button class="quiet hidden" id="quietAll" title="Stop alerts and automatic fixes while you work on things">🤫 Quiet all</button>
-    <button class="quiet" data-view="account">Account</button>
+    <button class="quiet" data-view="account" id="accountTab">Account</button>
     <button class="quiet" id="signout">Sign out</button>
   </nav>
 </div></header>
@@ -227,7 +234,7 @@
       </div>
       <div class="panes">
         <div class="pane" id="paneMe">
-          <h2><span>You and T.I.T.A.N</span><span>only you see this</span></h2>
+          <h2><span>You and T.I.T.A.N</span><span id="chatWho">only you see this</span></h2>
           <div class="log" id="log" role="log" aria-live="polite"></div>
           <form class="ask" id="chatForm">
             <input id="chatText" maxlength="2000" autocomplete="off" aria-label="Message to T.I.T.A.N" placeholder="What's wrong? (the game server won't start)">
@@ -251,6 +258,11 @@
       <section class="actp" id="actp" aria-label="Activity and media">
         <h3 class="acth">Activity</h3>
         <ul class="feed" id="feed" role="log" aria-live="polite"></ul>
+      </section>
+      <section class="actp hidden" id="auditp" aria-labelledby="auditTitle">
+        <h3 class="acth" style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span id="auditTitle">Asked here</span>
+          <span id="auditPickWrap" class="hidden"><label for="auditPick" class="sr">Whose asks</label><select id="auditPick" class="small"></select></span></h3>
+        <ul class="feed" id="audit" role="log" aria-live="polite"></ul>
       </section>
     </div>
     <div id="groups"></div>
@@ -388,7 +400,7 @@ function show(view) {
   clearInterval(autoTimer);
   if (view === 'board') { loadBoard(); timer = setInterval(loadBoard, 30000); loadRoom(); roomTimer = setInterval(loadRoom, 4000);
     if (me && me.server_view) { loadServer(); srvTimer = setInterval(loadServer, 5000); }
-    loadActivity(); actTimer = setInterval(loadActivity, 10000); }
+    loadActivity(); loadAudit(); actTimer = setInterval(() => { loadActivity(); loadAudit(); }, 10000); }
   if (view === 'owner') loadOwner();
   if (view === 'auto') { loadAuto(); autoTimer = setInterval(loadAutoRuns, 3000); }
 }
@@ -542,6 +554,22 @@ async function loadActivity() {
     [el('li', { class: 'hint' }, 'Nothing has happened yet.')]));
 }
 
+
+// ---- audit: what a tablet (or you) asked, and the fixes it was offered ----
+const verdictWords = { allow: 'answered', ask_owner: 'passed on', refuse: 'refused' };
+async function loadAudit() {
+  if ($('auditp').classList.contains('hidden')) return;
+  const who = $('auditPick').value;
+  let r;
+  try { r = await api('/api/audit' + (who && who !== me.name ? '?account=' + encodeURIComponent(who) : '')); } catch (e) { $('audit').replaceChildren(el('li', {}, e.message)); return; }
+  $('audit').replaceChildren(...(r.items.length ? r.items.map(i => el('li', { title: new Date(i.at * 1000).toLocaleString() + (i.reply ? '\n' + i.reply : '') },
+    el('span', { class: 't' }, ago2(i.at)),
+    el('span', {}, ...(i.kind === 'fix'
+      ? [el('b', {}, i.text + ' '), el('span', { class: i.state === 'failed' ? 'need' : 'bot' }, i.state + (i.result ? ': ' + i.result : ''))]
+      : [el('span', { class: i.verdict === 'allow' ? '' : 'need' }, '[' + (verdictWords[i.verdict] || i.verdict) + (i.via === 'api' ? ', voice/app' : '') + '] '), i.text])))) :
+    [el('li', { class: 'hint' }, 'Nothing asked yet.')]));
+}
+$('auditPick').addEventListener('change', loadAudit);
 
 async function confirmUp(id, msg) {
   try { const r = await api('/api/confirm/' + encodeURIComponent(id), { method: 'POST' }); if (msg) { msg.className = 'rowmsg msg good'; msg.textContent = r.result; } }
@@ -915,7 +943,25 @@ $('signout').addEventListener('click', async () => { try { await api('/api/logou
 document.querySelectorAll('nav [data-view]').forEach(b => b.addEventListener('click', () => show(b.dataset.view)));
 $('menu').addEventListener('click', () => { const o = $('nav').classList.toggle('open'); $('menu').setAttribute('aria-expanded', String(o)); });
 
+// A tablet's link carries its key after #device= (never sent to the server
+// in the address, so it stays out of logs). It becomes a normal sign-in.
+async function deviceSignIn() {
+  const m = /(?:^#|&)device=([^&]+)/.exec(location.hash);
+  if (!m) return;
+  const key = decodeURIComponent(m[1]);
+  history.replaceState(null, '', location.pathname + location.search);
+  try { const cur = await api('/api/me'); if (cur && cur.device) return; } catch {}
+  try { await api('/api/device', { method: 'POST', body: { key } }); }
+  catch (e) { $('loginMsg').textContent = e.message; }
+}
+async function loadChats() {
+  let r;
+  try { r = await api('/api/chats'); } catch { return; }
+  for (const t of r.turns) { say('me', t.text).classList.add('past'); say('bot', t.reply).classList.add('past'); }
+}
+
 async function start() {
+  await deviceSignIn();
   try { me = await api('/api/me'); } catch { show('login'); return; }
   if (me.must_change) {
     $('firstNameRow').classList.toggle('hidden', me.must_change !== 2);
@@ -931,7 +977,16 @@ async function start() {
   $('srv').classList.toggle('hidden', !me.server_view);
   try { $('srv').open = localStorage.getItem('titan.srv') !== '0'; } catch {}
   if (me.faith_url) { $('faith').href = me.faith_url; $('faith').classList.remove('hidden'); } else $('faith').classList.add('hidden');
-  if (!$('log').children.length) say('bot', '👋 Hi ' + me.name + '. Something broke? Tell me.');
+  $('accountTab').classList.toggle('hidden', !!me.device);
+  document.body.classList.toggle('both', !!me.device);
+  $('chatWho').textContent = me.device ? 'everyone at this tablet sees this' : 'only you see this';
+  const picks = me.device ? [] : (me.devices || []);
+  $('auditp').classList.toggle('hidden', !me.device && !picks.length);
+  $('auditTitle').textContent = me.device ? 'Asked on this tablet' : 'Tablets: what they asked';
+  $('auditPickWrap').classList.toggle('hidden', !picks.length);
+  if (picks.length) $('auditPick').replaceChildren(...picks.map(n => el('option', { value: n }, n)));
+  else $('auditPick').replaceChildren(el('option', { value: me.name }, me.name));
+  if (!$('log').children.length) { await loadChats(); say('bot', '👋 Hi ' + me.name + '. Something broke? Tell me.'); }
   show('board');
 }
 start();

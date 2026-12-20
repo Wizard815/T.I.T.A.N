@@ -63,6 +63,16 @@ type App struct {
 	Auto *gateway.Client
 	// Gateway is T.I.T.A.N's own run gateway; nil or keyless is off.
 	Gateway *gateway.Gateway
+	// Devices are tablets and Home Assistant: fixed accounts with a key
+	// (TITAN_DEVICE_KEY_<NAME>), see devices.go.
+	Devices *Devices
+	// FrameAncestors may show the page in a frame (Home Assistant), from
+	// TITAN_FRAME_ANCESTORS; checked by ParseOrigins.
+	FrameAncestors []string
+	// ChatKeep is how long the T.I.T.A.N chat is kept, saved and in the
+	// helper's memory (TITAN_CHAT_KEEP; 3 days when 0). The room keeps its
+	// own, longer log; fixes stay in the audit.
+	ChatKeep time.Duration
 
 	// Recheck is how long T.I.T.A.N waits after a fix, or after a service
 	// goes down, before checking again (30 s when 0). Labs set it shorter.
@@ -868,7 +878,26 @@ func (a *App) event(ctx context.Context, kind string, data any) {
 
 // Chat runs one message through the guard and helper, and logs it.
 func (a *App) Chat(ctx context.Context, u agent.User, text string) agent.Turn {
+	return a.ChatVia(ctx, u, text, "page")
+}
+
+// ChatVia is Chat from somewhere else (via "api": a tablet or Home
+// Assistant). Every turn outside the room is kept for the asker's own
+// history and audit; the room keeps its own log.
+func (a *App) ChatVia(ctx context.Context, u agent.User, text, via string) agent.Turn {
 	t := a.Agent.Ask(ctx, u, text)
+	defer func() {
+		if u.Room {
+			return
+		}
+		c := db.Chat{Name: u.Name, Conv: u.Thread, Via: via, Text: text, Reply: t.Reply, Verdict: t.Verdict.Verdict, Reason: t.Verdict.Reason}
+		if len(t.Proposals) > 0 {
+			c.Proposals, _ = json.Marshal(t.Proposals)
+		}
+		if err := a.DB.AddChat(ctx, c); err != nil {
+			slog.Warn("chat log", "err", err)
+		}
+	}()
 	if t.Verdict.Verdict == agent.Allow {
 		t.Reply += a.joinHint(u, text, t.Reply)
 	}

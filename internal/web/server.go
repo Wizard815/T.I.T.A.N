@@ -52,7 +52,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		a.authentikSession(w, r)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'"+a.frameAncestors())
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Write(page)
 	})
@@ -87,6 +87,19 @@ func (a *App) Handler() http.Handler {
 	m.Handle("DELETE /api/owner/room/{id}", a.signedIn(config.Owner, a.roomRemove))
 	m.Handle("POST /api/password", a.signedIn("", a.ownPassword))
 	m.Handle("POST /api/first", a.signedIn("", a.first))
+	m.Handle("GET /api/chats", a.signedIn("", a.pageChats))
+	m.Handle("GET /api/audit", a.signedIn("", a.pageAudit))
+
+	// Tablets and Home Assistant (devices.go): a device key opens the page
+	// (POST /api/device) or /api/v1 as a Bearer token.
+	devLim := &limiter{}
+	m.HandleFunc("POST /api/device", a.deviceLogin(devLim))
+	m.Handle("POST /api/v1/ask", a.deviceAuth(devLim, a.v1Ask))
+	m.Handle("GET /api/v1/conversations", a.deviceAuth(devLim, a.v1Conversations))
+	m.Handle("GET /api/v1/conversations/{id}", a.deviceAuth(devLim, a.v1Conversation))
+	m.Handle("GET /api/v1/audit", a.deviceAuth(devLim, a.v1Audit))
+	m.Handle("GET /api/v1/board", a.deviceAuth(devLim, a.v1Board))
+	m.Handle("POST /api/v1/proposals/{id}", a.deviceAuth(devLim, a.v1Decide))
 
 	m.Handle("GET /api/owner/inbox", a.signedIn(config.Owner, a.inbox))
 	m.Handle("POST /api/owner/inbox/{id}/done", a.signedIn(config.Owner, a.inboxDone))
@@ -173,6 +186,10 @@ func (a *App) signedIn(role string, h http.HandlerFunc) http.Handler {
 			fail(w, 403, "Only "+a.OwnerName+" can do that.")
 			return
 		}
+		if a.deviceRefused(u.Name, r.URL.Path) {
+			fail(w, 403, "A tablet can't change accounts or passwords. Sign in as yourself on your own phone or computer.")
+			return
+		}
 		runs, _ := a.DB.Grants(r.Context(), u.Name)
 		h(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, agent.User{Name: u.Name, Role: u.Role, Manages: runs, MustChange: u.MustChange})))
 	})
@@ -256,7 +273,8 @@ func (a *App) me(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, 200, map[string]any{"name": u.Name, "role": u.Role, "owner_name": a.OwnerName, "faith_url": a.FaithLink(u), "server_view": a.ServerView(u), "must_change": u.MustChange, "runs": runs,
-		"auto": u.Role == config.Owner && !u.Room && a.autoOn()})
+		"auto":   u.Role == config.Owner && !u.Room && a.autoOn(),
+		"device": a.Devices.Is(u.Name), "devices": a.ownerDevices(u)})
 }
 
 func (a *App) board(w http.ResponseWriter, r *http.Request) {
@@ -412,6 +430,10 @@ func (a *App) removeUser(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "You can't remove your own account.")
 		return
 	}
+	if a.Devices.Is(name) {
+		fail(w, 400, name+" is a tablet. Take its TITAN_DEVICE_KEY_ out of the env and restart T.I.T.A.N to remove it.")
+		return
+	}
 	if err := a.DB.RemoveUser(r.Context(), name); err != nil {
 		fail(w, 404, "There's no account called "+name+".")
 		return
@@ -504,6 +526,24 @@ func (a *App) glance(w http.ResponseWriter, r *http.Request) {
 		out.Notes = len(n)
 	}
 	writeJSON(w, 200, out)
+}
+
+// ownerDevices lists the device accounts an owner may read the audit of.
+func (a *App) ownerDevices(u agent.User) []string {
+	if u.Role != config.Owner {
+		return []string{}
+	}
+	return a.Devices.Names()
+}
+
+// frameAncestors adds TITAN_FRAME_ANCESTORS (Home Assistant's address, so
+// a wall tablet's dashboard can show the page in a frame).
+func (a *App) frameAncestors() string {
+	out := ""
+	for _, o := range a.FrameAncestors {
+		out += " " + o
+	}
+	return out
 }
 
 func authVerify(hash, pw string) bool { return auth.Verify(hash, pw) }
