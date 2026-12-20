@@ -7,6 +7,7 @@ import (
 	"github.com/wizard815/titan/internal/svccheck"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -154,7 +155,10 @@ type Media struct {
 type Requests struct {
 	Audience  string `yaml:"audience"`   // who may ask; default family
 	SeerrUser int    `yaml:"seerr_user"` // the Seerr user id asks are made as
-	PerHour   int    `yaml:"per_hour"`   // asks per T.I.T.A.N account per hour; default 5
+	// PerHourText is per_hour as written: asks per T.I.T.A.N account per
+	// hour (default 5), or off for no limit. PerHour is it read; 0 = no limit.
+	PerHourText string `yaml:"per_hour"`
+	PerHour     int    `yaml:"-"`
 	// Who besides owners may approve the Family account's asks is picked
 	// by an owner on the Requests page (saved in T.I.T.A.N's settings), not
 	// here. T.I.T.A.N answers in Seerr as ApproveAs.
@@ -792,17 +796,23 @@ func (m *Media) check(p *Pipeline) error {
 		if m.Seerr == nil {
 			return fmt.Errorf("media.requests needs media.seerr (or pipeline.seerr)")
 		}
-		if r.PerHour == 0 {
+		switch t := strings.ToLower(strings.TrimSpace(r.PerHourText)); t {
+		case "":
 			r.PerHour = 5
+		case "off", "none", "no limit", "unlimited":
+			r.PerHour = 0
+		default:
+			n, err := strconv.Atoi(t)
+			if err != nil || n < 1 || n > 100 {
+				return fmt.Errorf("media.requests.per_hour is 1 to 100, or off for no limit; got %q", r.PerHourText)
+			}
+			r.PerHour = n
 		}
 		if r.ApproveAs == 0 {
 			r.ApproveAs = 1
 		}
 		if r.ApproveAs < 1 || r.ApproveAs == r.SeerrUser {
 			return fmt.Errorf("media.requests.approve_as must be a Seerr user with Manage Requests, not the account the asks come from (%d)", r.SeerrUser)
-		}
-		if r.PerHour < 1 || r.PerHour > 100 {
-			return fmt.Errorf("media.requests.per_hour is 1 to 100, got %d", r.PerHour)
 		}
 	}
 	return nil

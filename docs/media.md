@@ -36,7 +36,7 @@ ever reaches the tablet.
      requests:
        audience: family      # who may ask
        seerr_user: 7         # the Family account's Seerr id
-       per_hour: 5           # asks per T.I.T.A.N account (each tablet) per hour
+       per_hour: 5           # asks per T.I.T.A.N account (each tablet) per hour; off = no limit
        # approve_as: 1       # the Seerr user that approves (needs Manage Requests); 1 = Seerr's admin
    ```
 
@@ -100,7 +100,8 @@ the T.I.T.A.N tab already uses: if that one works, these do too.
   as Asked for, Coming or On Plex in the search results.
 - **"That's 5 asks this hour from here"**: the per-hour cap for that
   T.I.T.A.N account. It resets an hour after the first ask, and after a
-  restart.
+  restart. `per_hour: off` takes the cap away; then only Seerr's own limit
+  on the Family account (if any) applies, and every ask still waits for a yes.
 - **Posters missing**: Plex posters come through Tautulli; search posters
   come through Seerr's image cache (`/imageproxy`). An old Overseerr without
   it shows no search posters; everything else still works.

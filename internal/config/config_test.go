@@ -116,6 +116,12 @@ func TestConfig_MediaDefaultsAndChecks(t *testing.T) {
 	if m.Audience != Family || m.Names != Owner || m.Tautulli.URL != "http://t" || m.Seerr.URL != "http://s" || m.Requests.Audience != Family || m.Requests.PerHour != 5 || m.Requests.ApproveAs != 1 {
 		t.Fatalf("defaults: %+v %+v", m, m.Requests)
 	}
+	if c, err := Parse([]byte(base + "media:\n  requests: {seerr_user: 7, per_hour: off}\n")); err != nil || c.Media.Requests.PerHour != 0 {
+		t.Fatalf("per_hour off: %v", err)
+	}
+	if c, err := Parse([]byte(base + "media:\n  requests: {seerr_user: 7, per_hour: 9}\n")); err != nil || c.Media.Requests.PerHour != 9 {
+		t.Fatalf("per_hour 9: %v", err)
+	}
 	if c, err := Parse([]byte(base + "media: {names: off}\n")); err != nil || c.Media.Names != "off" {
 		t.Fatalf("names off: %v", err)
 	}

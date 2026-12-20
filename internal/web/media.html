@@ -314,7 +314,7 @@ async function loadAsked() {
   let d;
   try { d = await api('/api/media/requests'); }
   catch (e) { $('asked').replaceChildren(el('p', { class: 'msg bad' }, e.message)); return; }
-  $('left').textContent = d.left_this_hour + ' more asks this hour';
+  $('left').textContent = d.left_this_hour < 0 ? 'No limit' : d.left_this_hour + ' more asks this hour';
   if (!d.requests.length) { $('asked').replaceChildren(el('p', { class: 'msg' }, 'Nothing asked for yet. Search above.')); return; }
   const cls = s => s === 'Declined' || s === 'Failed' ? 'bad' : s === 'Done' || s === 'Approved' ? 'ok' : 'tc';
   $('asked').replaceChildren(...d.requests.map(r => el('div', { class: 'row card' },

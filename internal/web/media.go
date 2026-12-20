@@ -925,6 +925,9 @@ func (a *App) requestsList(w http.ResponseWriter, r *http.Request) {
 // asksLeft counts this account's asks in the last hour; take uses one.
 func (a *App) asksLeft(name string, take bool) (int, int) {
 	limit := a.media().Requests.PerHour
+	if limit == 0 {
+		return 0, -1 // no limit
+	}
 	c := a.mediaCache()
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -968,7 +971,7 @@ func (a *App) requestsAsk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	before, _ := a.asksLeft(u.Name, false)
-	if after, _ := a.asksLeft(u.Name, true); after == before {
+	if after, _ := a.asksLeft(u.Name, true); a.media().Requests.PerHour > 0 && after == before {
 		fail(w, 429, fmt.Sprintf("That's %d asks this hour from here. Try again later, or ask %s.", a.media().Requests.PerHour, a.OwnerName))
 		return
 	}
@@ -977,7 +980,9 @@ func (a *App) requestsAsk(w http.ResponseWriter, r *http.Request) {
 		body["seasons"] = "all"
 	}
 	if err := a.seerr(r.Context(), "POST", "/api/v1/request", body, nil); err != nil {
-		a.giveBackAsk(u.Name)
+		if a.media().Requests.PerHour > 0 {
+			a.giveBackAsk(u.Name)
+		}
 		if se, ok := err.(*seerrError); ok && se.Code == 409 {
 			fail(w, 409, "Someone already asked for that one.")
 			return

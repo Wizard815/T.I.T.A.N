@@ -363,3 +363,22 @@ func TestTitan_OnlyApproversAnswerAndOnlyFamilyAsks(t *testing.T) {
 		t.Fatalf("answers: %v", f.answers)
 	}
 }
+
+func TestTitan_RequestsWithNoLimit(t *testing.T) {
+	w, f := mediaWorld(t)
+	w.app.Cfg.Media.Requests.PerHour = 0
+	sam := w.login("sam")
+	for i := 0; i < 4; i++ {
+		if code, b := sam.do("POST", "/api/media/requests", map[string]any{"kind": "movie", "id": 5}); code != 200 {
+			t.Fatalf("ask %d: %d %v", i, code, b)
+		}
+	}
+	if _, b := sam.do("GET", "/api/media/requests", nil); b["left_this_hour"] != float64(-1) {
+		t.Fatalf("left: %v", b["left_this_hour"])
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.asks) != 4 {
+		t.Fatalf("asks: %d", len(f.asks))
+	}
+}
