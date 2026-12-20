@@ -479,7 +479,7 @@ func TestTitan_PageHasATouchLayout(t *testing.T) {
 	defer resp.Body.Close()
 	var b strings.Builder
 	io.Copy(&b, resp.Body)
-	for _, want := range []string{"body.touch", `id="uiSwitch"`, "me.device", "(pointer: coarse)", "get('ui')", "#DEB25A", "tap to show"} {
+	for _, want := range []string{"body.touch", `id="uiSwitch"`, "me.device", "(pointer: coarse)", "get('ui')", "#DEB25A", "tap to show", "before the first paint"} {
 		if !strings.Contains(b.String(), want) {
 			t.Fatalf("the page misses %q (touch layout for tablets, ?ui= switch)", want)
 		}

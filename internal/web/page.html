@@ -261,6 +261,18 @@
 </style>
 </head>
 <body>
+<script>
+// Pick the layout before the first paint, from what the page knows without
+// asking the server: ?ui=, the saved choice, a device key in the link, or a
+// touch screen. pickUI() settles it once /api/me answers.
+(function () {
+  var forced = new URLSearchParams(location.search).get('ui'), saved = null;
+  try { saved = localStorage.getItem('titan.ui'); } catch (e) {}
+  var pick = forced === 'touch' || forced === 'desktop' ? forced : saved;
+  var touch = pick ? pick === 'touch' : /(^|[#&])device=/.test(location.hash) || matchMedia('(pointer: coarse)').matches;
+  if (touch) document.body.classList.add('touch');
+})();
+</script>
 <header class="top"><div class="wrap">
   <div class="brand"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3l11 5v7c0 7-5 12-11 14C10 27 5 22 5 15V8z" fill="none" stroke="var(--accent)" stroke-width="2"/><path d="M10 16l4 4 8-9" fill="none" stroke="var(--head)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="bt"><b>T.I.T.A.N</b><small class="acro" id="acro">Timely Intelligence for Tasks, Answers, and Navigation</small></span></div>
   <div class="stats" id="stats" role="status" aria-live="polite"></div>
