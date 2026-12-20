@@ -14,6 +14,7 @@ import (
 
 type fakeMedia struct {
 	mu       sync.Mutex
+	answers  []string // "21 approve as 1"
 	asks     []map[string]any
 	users    []string // X-Api-User on every Seerr call
 	keysSeen []string
@@ -86,6 +87,22 @@ func (f *fakeMedia) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		io.WriteString(w, `{"results":[{"status":1,"createdAt":"2026-12-20T10:00:00Z","media":{"tmdbId":2,"mediaType":"tv","status":2},"requestedBy":{"id":7}},{"status":2,"createdAt":"2026-12-20T10:00:00Z","media":{"tmdbId":1,"mediaType":"movie","status":5},"requestedBy":{"id":1}}]}`)
+	case strings.HasPrefix(r.URL.Path, "/seerr/api/v1/request/") && r.Method == "GET":
+		reqs := map[string]string{
+			"21": `{"id":21,"status":1,"requestedBy":{"id":7},"media":{"tmdbId":2,"mediaType":"tv"}}`,
+			"22": `{"id":22,"status":1,"requestedBy":{"id":1},"media":{"tmdbId":5,"mediaType":"movie"}}`,
+			"23": `{"id":23,"status":2,"requestedBy":{"id":7},"media":{"tmdbId":5,"mediaType":"movie"}}`,
+		}
+		d, ok := reqs[strings.TrimPrefix(r.URL.Path, "/seerr/api/v1/request/")]
+		if !ok {
+			w.WriteHeader(404)
+			return
+		}
+		io.WriteString(w, d)
+	case strings.HasPrefix(r.URL.Path, "/seerr/api/v1/request/") && r.Method == "POST":
+		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/seerr/api/v1/request/"), "/")
+		f.answers = append(f.answers, parts[0]+" "+parts[1]+" as "+r.Header.Get("X-Api-User"))
+		io.WriteString(w, `{}`)
 	case r.URL.Path == "/seerr/api/v1/tv/2":
 		io.WriteString(w, `{"id":2,"name":"Moana Show","firstAirDate":"2026-01-01"}`)
 	case r.URL.Path == "/seerr/api/v1/movie/2", r.URL.Path == "/seerr/api/v1/movie/5":
@@ -108,7 +125,7 @@ func mediaWorld(t *testing.T) (*world, *fakeMedia) {
 	w.app.Cfg.Media = &config.Media{Audience: config.Family, Names: config.Owner,
 		Tautulli: &config.Source{URL: s.URL + "/taut", KeyEnv: "TEST_TAUT"},
 		Seerr:    &config.Source{URL: s.URL + "/seerr", KeyEnv: "TEST_SEERR"},
-		Requests: &config.Requests{Audience: config.Family, SeerrUser: 7, PerHour: 2}}
+		Requests: &config.Requests{Audience: config.Family, SeerrUser: 7, PerHour: 2, Approvers: []string{"kim"}, ApproveAs: 1}}
 	return w, f
 }
 
@@ -284,5 +301,40 @@ func TestTitan_MediaPageServedForFrames(t *testing.T) {
 		if code != 200 || !strings.Contains(body, "Ask for a film or show") || !strings.Contains(h.Get("Content-Security-Policy"), "frame-ancestors 'self' http://ha.local:8123") {
 			t.Fatalf("%s: %d %s", p, code, h.Get("Content-Security-Policy"))
 		}
+	}
+}
+
+func TestTitan_OnlyApproversAnswerAndOnlyFamilyAsks(t *testing.T) {
+	w, f := mediaWorld(t)
+	yes := map[string]any{"yes": true}
+	if code, _ := w.login("sam").do("POST", "/api/media/requests/21/answer", yes); code != 403 {
+		t.Fatalf("family member who isn't an approver answered: %d", code)
+	}
+	kim := w.login("kim")
+	if _, b := kim.do("GET", "/api/media/requests", nil); b["can_answer"] != true {
+		t.Fatalf("kim should be an approver: %v", b)
+	}
+	if code, b := kim.do("POST", "/api/media/requests/21/answer", yes); code != 200 || !strings.Contains(str(b["says"]), "approved") {
+		t.Fatalf("approve: %d %v", code, b)
+	}
+	if code, _ := kim.do("POST", "/api/media/requests/22/answer", yes); code != 403 {
+		t.Fatalf("someone else's ask (the owner's) answered: %d", code)
+	}
+	if code, _ := kim.do("POST", "/api/media/requests/23/answer", yes); code != 409 {
+		t.Fatalf("already answered: %d", code)
+	}
+	if code, _ := kim.do("POST", "/api/media/requests/21/answer", map[string]any{}); code != 400 {
+		t.Fatalf("no answer: %d", code)
+	}
+	if code, b := w.login("wizard").do("POST", "/api/media/requests/21/answer", map[string]any{"yes": false}); code != 200 || !strings.Contains(str(b["says"]), "declined") {
+		t.Fatalf("owner decline: %d %v", code, b)
+	}
+	if code, _ := w.login("alex").do("POST", "/api/media/requests/21/answer", yes); code != 403 {
+		t.Fatalf("friend answered: %d", code)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if strings.Join(f.answers, ",") != "21 approve as 1,21 decline as 1" {
+		t.Fatalf("answers: %v", f.answers)
 	}
 }

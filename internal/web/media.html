@@ -72,6 +72,7 @@
   .asked { display:grid; gap:8px; }
   .asked .row { display:grid; grid-template-columns:44px 1fr auto; gap:12px; align-items:center; padding:8px 10px; }
   .asked .poster { width:44px; height:66px; }
+  .answer { display:flex; gap:8px; margin-top:6px; justify-content:flex-end; }
   .signin { max-width:440px; margin:60px auto; padding:20px; }
 </style>
 </head>
@@ -311,7 +312,22 @@ async function loadAsked() {
   $('asked').replaceChildren(...d.requests.map(r => el('div', { class: 'row card' },
     poster(r.poster, r.title),
     el('div', {}, el('b', {}, r.title + (r.year ? ' (' + r.year + ')' : '')), el('div', { class: 'msg' }, (r.kind === 'tv' ? 'Show' : 'Film') + ' · asked ' + new Date(r.at).toLocaleDateString())),
-    el('div', {}, el('span', { class: 'badge ' + cls(r.status) }, r.status), r.media && r.media !== 'Asked for' ? el('span', { class: 'badge ' + (r.media === 'On Plex' ? 'ok' : '') }, r.media) : null))));
+    el('div', {}, el('span', { class: 'badge ' + cls(r.status) }, r.status), r.media && r.media !== 'Asked for' ? el('span', { class: 'badge ' + (r.media === 'On Plex' ? 'ok' : '') }, r.media) : null,
+      d.can_answer && r.status === 'Waiting for approval' ? answerButtons(r) : null))));
+}
+function answerButtons(r) {
+  const box = el('div', { class: 'answer' });
+  const go = async yes => {
+    box.querySelectorAll('button').forEach(b => b.disabled = true);
+    try {
+      const res = await api('/api/media/requests/' + r.id + '/answer', { method: 'POST', body: { yes } });
+      $('reqMsg').textContent = res.says; $('reqMsg').className = 'msg good';
+    } catch (e) { $('reqMsg').textContent = e.message; $('reqMsg').className = 'msg bad'; }
+    loadAsked();
+  };
+  box.append(el('button', { type: 'button', onclick: () => go(true), 'aria-label': 'Approve ' + r.title }, 'Approve'), ' ',
+             el('button', { type: 'button', class: 'quiet', onclick: () => go(false), 'aria-label': 'Decline ' + r.title }, 'Decline'));
+  return box;
 }
 $('searchForm').addEventListener('submit', e => { e.preventDefault(); search($('q').value.trim()); });
 $('trending').addEventListener('click', () => { $('q').value = ''; search(''); });

@@ -64,6 +64,7 @@ func (a *App) Handler() http.Handler {
 	m.Handle("GET /api/media/search", a.signedIn("", a.requestsSearch))
 	m.Handle("GET /api/media/requests", a.signedIn("", a.requestsList))
 	m.Handle("POST /api/media/requests", a.signedIn("", a.requestsAsk))
+	m.Handle("POST /api/media/requests/{id}/answer", a.signedIn("", a.requestsAnswer))
 	m.Handle("GET /api/media/seerr-img", a.signedIn("", a.seerrImage))
 	m.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok\n")) })
 	// remote titan-hands (other PCs) dial in here with their own tokens

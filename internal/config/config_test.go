@@ -113,7 +113,7 @@ func TestConfig_MediaDefaultsAndChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := c.Media
-	if m.Audience != Family || m.Names != Owner || m.Tautulli.URL != "http://t" || m.Seerr.URL != "http://s" || m.Requests.Audience != Family || m.Requests.PerHour != 5 {
+	if m.Audience != Family || m.Names != Owner || m.Tautulli.URL != "http://t" || m.Seerr.URL != "http://s" || m.Requests.Audience != Family || m.Requests.PerHour != 5 || m.Requests.ApproveAs != 1 {
 		t.Fatalf("defaults: %+v %+v", m, m.Requests)
 	}
 	if c, err := Parse([]byte(base + "media: {names: off}\n")); err != nil || c.Media.Names != "off" {
@@ -123,6 +123,7 @@ func TestConfig_MediaDefaultsAndChecks(t *testing.T) {
 		"media:\n  requests: {}\n",
 		"media: {audience: kids}\n",
 		"media:\n  requests: {seerr_user: 7, per_hour: 500}\n",
+		"media:\n  requests: {seerr_user: 7, approve_as: 7}\n",
 	} {
 		if _, err := Parse([]byte(base + bad)); err == nil {
 			t.Fatalf("should refuse %q", bad)

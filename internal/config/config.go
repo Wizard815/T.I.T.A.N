@@ -155,6 +155,12 @@ type Requests struct {
 	Audience  string `yaml:"audience"`   // who may ask; default family
 	SeerrUser int    `yaml:"seerr_user"` // the Seerr user id asks are made as
 	PerHour   int    `yaml:"per_hour"`   // asks per T.I.T.A.N account per hour; default 5
+	// Approvers are the T.I.T.A.N accounts (besides owners) that may say
+	// yes or no to the Family account's asks, and only those asks. Seerr
+	// itself can't limit Manage Requests to one requester, so they answer
+	// here, and T.I.T.A.N answers in Seerr as ApproveAs.
+	Approvers []string `yaml:"approvers"`
+	ApproveAs int      `yaml:"approve_as"` // the Seerr user that approves (needs Manage Requests); default 1, the Seerr admin
 }
 
 // Overseer is Wizard's data store. T.I.T.A.N only looks things up there,
@@ -790,6 +796,15 @@ func (m *Media) check(p *Pipeline) error {
 		}
 		if r.PerHour == 0 {
 			r.PerHour = 5
+		}
+		if r.ApproveAs == 0 {
+			r.ApproveAs = 1
+		}
+		if r.ApproveAs < 1 || r.ApproveAs == r.SeerrUser {
+			return fmt.Errorf("media.requests.approve_as must be a Seerr user with Manage Requests, not the account the asks come from (%d)", r.SeerrUser)
+		}
+		for i, n := range r.Approvers {
+			r.Approvers[i] = strings.ToLower(strings.TrimSpace(n))
 		}
 		if r.PerHour < 1 || r.PerHour > 100 {
 			return fmt.Errorf("media.requests.per_hour is 1 to 100, got %d", r.PerHour)

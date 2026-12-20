@@ -76,7 +76,28 @@ func (a *App) plexOn(u agent.User) bool {
 
 func (a *App) requestsOn(u agent.User) bool {
 	m := a.media()
-	return m != nil && m.Seerr != nil && m.Requests != nil && !u.Room && config.AtLeast(u.Role, m.Requests.Audience)
+	return m != nil && m.Seerr != nil && m.Requests != nil && !u.Room && (config.AtLeast(u.Role, m.Requests.Audience) || a.approver(u))
+}
+
+// approver: owners, and the accounts in media.requests.approvers. Never a
+// device unless it has the owner role (the Household tablet), never the room.
+func (a *App) approver(u agent.User) bool {
+	m := a.media()
+	if m == nil || m.Requests == nil || u.Room {
+		return false
+	}
+	if u.Role == config.Owner {
+		return true
+	}
+	if a.Devices.Is(u.Name) {
+		return false
+	}
+	for _, n := range m.Requests.Approvers {
+		if n == strings.ToLower(u.Name) {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) seesNames(u agent.User) bool {
@@ -503,6 +524,11 @@ func (a *App) proxyImage(w http.ResponseWriter, r *http.Request, u string, hdr h
 // ---- Seerr ----
 
 func (a *App) seerr(ctx context.Context, method, path string, body any, out any) error {
+	return a.seerrAs(ctx, a.media().Requests.SeerrUser, method, path, body, out)
+}
+
+// seerrAs calls Seerr as one Seerr user (X-Api-User with the API key).
+func (a *App) seerrAs(ctx context.Context, user int, method, path string, body any, out any) error {
 	m := a.media()
 	var rd io.Reader
 	if body != nil {
@@ -513,7 +539,7 @@ func (a *App) seerr(ctx context.Context, method, path string, body any, out any)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, method, strings.TrimRight(m.Seerr.URL, "/")+path, rd)
 	req.Header.Set("X-Api-Key", os.Getenv(m.Seerr.KeyEnv))
-	req.Header.Set("X-Api-User", strconv.Itoa(m.Requests.SeerrUser))
+	req.Header.Set("X-Api-User", strconv.Itoa(user))
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -716,6 +742,7 @@ func (a *App) seerrTitle(ctx context.Context, kind string, id int) seerrTitle {
 }
 
 type RequestRow struct {
+	ID     int    `json:"id"`
 	Title  string `json:"title"`
 	Year   string `json:"year,omitempty"`
 	Kind   string `json:"kind"`
@@ -734,6 +761,7 @@ func (a *App) requestsList(w http.ResponseWriter, r *http.Request) {
 	m := a.media()
 	var res struct {
 		Results []struct {
+			ID        int    `json:"id"`
 			Status    int    `json:"status"`
 			CreatedAt string `json:"createdAt"`
 			Media     struct {
@@ -757,10 +785,11 @@ func (a *App) requestsList(w http.ResponseWriter, r *http.Request) {
 			continue // an older Seerr that ignores requestedBy
 		}
 		t := a.seerrTitle(r.Context(), q.Media.MediaType, q.Media.TmdbID)
-		rows = append(rows, RequestRow{Title: t.Title, Year: t.Year, Kind: q.Media.MediaType, Poster: t.Poster, Status: requestStatus(q.Status), Media: mediaStatus(q.Media.Status), At: q.CreatedAt})
+		rows = append(rows, RequestRow{ID: q.ID, Title: t.Title, Year: t.Year, Kind: q.Media.MediaType, Poster: t.Poster, Status: requestStatus(q.Status), Media: mediaStatus(q.Media.Status), At: q.CreatedAt})
 	}
-	used, left := a.asksLeft(userFrom(r).Name, false)
-	writeJSON(w, 200, map[string]any{"requests": rows, "asked_this_hour": used, "left_this_hour": left})
+	u := userFrom(r)
+	used, left := a.asksLeft(u.Name, false)
+	writeJSON(w, 200, map[string]any{"requests": rows, "asked_this_hour": used, "left_this_hour": left, "can_answer": a.approver(u)})
 }
 
 // asksLeft counts this account's asks in the last hour; take uses one.
@@ -829,6 +858,66 @@ func (a *App) requestsAsk(w http.ResponseWriter, r *http.Request) {
 	t := a.seerrTitle(r.Context(), b.Kind, b.ID)
 	slog.Info("media request", "by", u.Name, "kind", b.Kind, "tmdb", b.ID)
 	writeJSON(w, 200, map[string]any{"ok": true, "title": t.Title, "says": t.Title + " is asked for. " + a.OwnerName + " says yes or no in Seerr; it shows below when it's coming."})
+}
+
+// requestsAnswer: POST /api/media/requests/{id}/answer {yes}. Only an
+// approver, only for an ask the Family account made, only while it waits.
+func (a *App) requestsAnswer(w http.ResponseWriter, r *http.Request) {
+	u := userFrom(r)
+	if !a.approver(u) {
+		fail(w, 403, "Only "+a.OwnerName+" and the people they picked can say yes or no here.")
+		return
+	}
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil || id < 1 {
+		fail(w, 400, "Pick a request first.")
+		return
+	}
+	var b struct {
+		Yes *bool `json:"yes"`
+	}
+	if readJSON(r, &b) != nil || b.Yes == nil {
+		fail(w, 400, "Send yes: true or false.")
+		return
+	}
+	m := a.media()
+	var q struct {
+		Status      int `json:"status"`
+		RequestedBy struct {
+			ID int `json:"id"`
+		} `json:"requestedBy"`
+		Media struct {
+			TmdbID    int    `json:"tmdbId"`
+			MediaType string `json:"mediaType"`
+		} `json:"media"`
+	}
+	if err := a.seerrAs(r.Context(), m.Requests.ApproveAs, "GET", fmt.Sprintf("/api/v1/request/%d", id), nil, &q); err != nil {
+		seerrFail(w, err)
+		return
+	}
+	if q.RequestedBy.ID != m.Requests.SeerrUser {
+		fail(w, 403, "That request isn't one of the Family account's. Answer it in Seerr.")
+		return
+	}
+	if q.Status != 1 {
+		fail(w, 409, "That one was already answered: "+strings.ToLower(requestStatus(q.Status))+".")
+		return
+	}
+	verb := "decline"
+	if *b.Yes {
+		verb = "approve"
+	}
+	if err := a.seerrAs(r.Context(), m.Requests.ApproveAs, "POST", fmt.Sprintf("/api/v1/request/%d/%s", id, verb), nil, nil); err != nil {
+		seerrFail(w, err)
+		return
+	}
+	t := a.seerrTitle(r.Context(), q.Media.MediaType, q.Media.TmdbID)
+	slog.Info("media request answered", "by", u.Name, "request", id, "answer", verb)
+	says := t.Title + " is approved. It shows as Coming, then On Plex."
+	if !*b.Yes {
+		says = t.Title + " is declined."
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "says": says})
 }
 
 // seerrImage: GET /api/media/seerr-img?p=/abc.jpg, through Seerr's own

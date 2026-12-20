@@ -91,7 +91,7 @@ pipeline:
 # media:
 #   audience: family
 #   names: owner              # who sees who is watching
-#   requests: {seerr_user: 7, per_hour: 5}
+#   requests: {seerr_user: 7, per_hour: 5, approvers: [madi]}   # approvers answer the Family asks only
 
 check_every: 60s
 keep_days: 90
