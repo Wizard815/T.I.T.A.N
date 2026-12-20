@@ -125,6 +125,10 @@ func (f *fakeMedia) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"results":[{"id":1,"displayName":"Wizard","permissions":2},{"id":7,"displayName":"Family","permissions":32},{"id":9,"plexUsername":"Kim","permissions":32},{"id":11,"displayName":"Rick R","email":"rick@example.com","permissions":48}]}`)
 	case r.URL.Path == "/seerr/api/v1/tv/2":
 		io.WriteString(w, `{"id":2,"name":"Moana Show","firstAirDate":"2026-01-01"}`)
+	case r.URL.Path == "/seerr/api/v1/movie/2" && len(f.asks) > 0:
+		io.WriteString(w, `{"id":2,"title":"Two","mediaInfo":{"id":62,"status":3,"requests":[]}}`)
+	case r.URL.Path == "/seerr/api/v1/movie/7":
+		io.WriteString(w, `{"id":7,"title":"Seven","mediaInfo":{"id":63,"status":5,"requests":[]}}`)
 	case r.URL.Path == "/seerr/api/v1/movie/2", r.URL.Path == "/seerr/api/v1/movie/5":
 		io.WriteString(w, `{"id":5,"title":"Five"}`)
 	case strings.HasPrefix(r.URL.Path, "/seerr/imageproxy/tmdb/t/p/w300_and_h450_face/abc.jpg"):
@@ -455,8 +459,9 @@ func TestTitan_AutoApprovedAsksWaitForTheOwnersKeepOrRemove(t *testing.T) {
 	w, f := mediaWorld(t)
 	withDevices(t, w)
 	w.app.Cfg.Media.Requests.AutoApprove = true
+	w.app.Cfg.Media.Requests.PerHour = 0
 	sam := w.login("sam")
-	for _, id := range []int{5, 2} {
+	for _, id := range []int{5, 2, 7} {
 		if code, b := sam.do("POST", "/api/media/requests", map[string]any{"kind": "movie", "id": id}); code != 200 {
 			t.Fatalf("ask %d: %d %v", id, code, b)
 		}
@@ -468,7 +473,7 @@ func TestTitan_AutoApprovedAsksWaitForTheOwnersKeepOrRemove(t *testing.T) {
 			tagged++
 		}
 	}
-	if tagged != 2 {
+	if tagged != 3 {
 		t.Fatalf("the owner gets an alert per ask: %v", notes)
 	}
 
@@ -482,11 +487,11 @@ func TestTitan_AutoApprovedAsksWaitForTheOwnersKeepOrRemove(t *testing.T) {
 	wiz := w.login("wizard")
 	code, l := wiz.do("GET", "/api/owner/media/review", nil)
 	list, _ := l["review"].([]any)
-	if code != 200 || len(list) != 2 {
+	if code != 200 || len(list) != 3 {
 		t.Fatalf("list: %d %v", code, l)
 	}
 	first, _ := list[0].(map[string]any)
-	if first["by"] != "sam" || first["media_id"] == float64(0) {
+	if first["by"] != "sam" || first["tmdb_id"] == float64(0) {
 		t.Fatalf("row: %v", first)
 	}
 
@@ -501,10 +506,14 @@ func TestTitan_AutoApprovedAsksWaitForTheOwnersKeepOrRemove(t *testing.T) {
 	if code, _ := wiz.do("POST", "/api/owner/media/review/42", map[string]any{"keep": false}); code != 404 {
 		t.Fatalf("answered twice: %d", code)
 	}
+	// Already on Plex: only the request goes.
+	if code, b := wiz.do("POST", "/api/owner/media/review/43", map[string]any{"keep": false}); code != 200 || !strings.Contains(str(b["says"]), "stays on Plex") {
+		t.Fatalf("on plex: %d %v", code, b)
+	}
 	f.mu.Lock()
 	got := strings.Join(f.answers, ",")
 	f.mu.Unlock()
-	if got != "41 approve as 1,42 approve as 1,delete request/42 as 1,delete media/62 as 1" {
+	if got != "41 approve as 1,42 approve as 1,43 approve as 1,delete request/42 as 1,delete media/62/file as 1,delete media/62 as 1,delete request/43 as 1" {
 		t.Fatalf("seerr calls: %v", got)
 	}
 	if _, l := wiz.do("GET", "/api/owner/media/review", nil); len(l["review"].([]any)) != 0 {

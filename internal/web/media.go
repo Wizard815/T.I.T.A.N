@@ -1031,7 +1031,7 @@ func (a *App) requestsAsk(w http.ResponseWriter, r *http.Request) {
 			says = t.Title + " is asked for, but approving it didn't work (" + err.Error() + "), so it waits for a yes in Seerr."
 		} else {
 			says = t.Title + " is on its way. It shows below as Coming, then On Plex."
-			a.addReview(r.Context(), Review{RequestID: made.ID, MediaID: made.Media.ID, Kind: b.Kind, Title: t.Title, Year: t.Year, Poster: t.Poster, By: u.Name, At: time.Now().Unix()})
+			a.addReview(r.Context(), Review{RequestID: made.ID, MediaID: made.Media.ID, TmdbID: b.ID, Kind: b.Kind, Title: t.Title, Year: t.Year, Poster: t.Poster, By: u.Name, At: time.Now().Unix()})
 		}
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "title": t.Title, "says": says})
@@ -1142,6 +1142,7 @@ func (a *App) servePlexPage(w http.ResponseWriter, r *http.Request) {
 type Review struct {
 	RequestID int    `json:"request_id"`
 	MediaID   int    `json:"media_id"`
+	TmdbID    int    `json:"tmdb_id"`
 	Kind      string `json:"kind"`
 	Title     string `json:"title"`
 	Year      string `json:"year,omitempty"`
@@ -1240,20 +1241,49 @@ func (a *App) reviewAnswer(w http.ResponseWriter, r *http.Request) {
 	rv := l[at]
 	says := rv.Title + " is kept."
 	if !*b.Keep {
-		// The request, then Seerr's record of the title (so it reads as not
-		// asked for again). A request Seerr already lost is fine.
+		// The request first. Then, unless the title is already (partly) on
+		// Plex or someone else asked for it too, its Radarr/Sonarr entry
+		// (stops the download) and Seerr's record, so it reads as not asked.
 		if err := a.seerrAs(r.Context(), m.Requests.ApproveAs, "DELETE", fmt.Sprintf("/api/v1/request/%d", id), nil, nil); err != nil {
 			if se, ok := err.(*seerrError); !ok || se.Code != 404 {
 				seerrFail(w, err)
 				return
 			}
 		}
-		if rv.MediaID > 0 {
-			if err := a.seerrAs(r.Context(), m.Requests.ApproveAs, "DELETE", fmt.Sprintf("/api/v1/media/%d", rv.MediaID), nil, nil); err != nil {
-				slog.Warn("media record not cleared", "media", rv.MediaID, "err", err)
+		says = rv.Title + " is removed. It shows as not requested again."
+		var info struct {
+			MediaInfo *struct {
+				ID       int `json:"id"`
+				Status   int `json:"status"`
+				Requests []struct {
+					ID int `json:"id"`
+				} `json:"requests"`
+			} `json:"mediaInfo"`
+		}
+		kind := "movie"
+		if rv.Kind == "tv" {
+			kind = "tv"
+		}
+		if err := a.seerrAs(r.Context(), m.Requests.ApproveAs, "GET", fmt.Sprintf("/api/v1/%s/%d", kind, rv.TmdbID), nil, &info); err != nil {
+			slog.Warn("media review: read title", "request", id, "err", err)
+			says = rv.Title + "'s request is removed, but Seerr didn't say what else it has for it. Check it in Seerr."
+		} else if mi := info.MediaInfo; mi != nil && mi.ID > 0 {
+			switch {
+			case mi.Status == 4 || mi.Status == 5:
+				says = rv.Title + "'s request is removed. It stays on Plex, as it was there already."
+			case len(mi.Requests) > 0:
+				says = rv.Title + "'s request is removed. Someone else asked for it too, so it stays requested."
+			default:
+				if err := a.seerrAs(r.Context(), m.Requests.ApproveAs, "DELETE", fmt.Sprintf("/api/v1/media/%d/file", mi.ID), nil, nil); err != nil {
+					slog.Warn("media review: radarr/sonarr", "request", id, "err", err)
+					says = rv.Title + " is removed in Seerr, but taking it out of Radarr/Sonarr didn't work. It may still download; remove it there."
+				}
+				if err := a.seerrAs(r.Context(), m.Requests.ApproveAs, "DELETE", fmt.Sprintf("/api/v1/media/%d", mi.ID), nil, nil); err != nil {
+					slog.Warn("media review: seerr media", "request", id, "err", err)
+					says = rv.Title + "'s request is removed, but Seerr kept its record, so it may still show as requested."
+				}
 			}
 		}
-		says = rv.Title + " is removed. It can be asked for again. If it already started downloading, remove it in Radarr or Sonarr too."
 	}
 	a.saveReviews(r.Context(), append(l[:at:at], l[at+1:]...))
 	if notes, err := a.DB.Notes(r.Context()); err == nil {
