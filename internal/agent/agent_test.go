@@ -74,3 +74,44 @@ func TestAgent_RoutineAsk(t *testing.T) {
 		t.Error("a service they can't see never passes")
 	}
 }
+
+func TestTitan_PlainTextDropsMarkdown(t *testing.T) {
+	for in, want := range map[string]string{
+		"No, **Plex** is __up__.":           "No, Plex is up.",
+		"Run `check_now` on *Plex* now":     "Run check_now on Plex now",
+		"## Plex\n- up\n- [open](http://x)": "Plex\nup\nopen",
+		"Plex is up (2 people watching).":   "Plex is up (2 people watching).",
+		"snake_case_name stays as it is":    "snake_case_name stays as it is",
+	} {
+		if got := PlainText(in); got != want {
+			t.Errorf("PlainText(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestTitan_StatusQuestionShapes(t *testing.T) {
+	for s, want := range map[string]bool{
+		"is plex down?":              true,
+		"Is Plex up":                 true,
+		"how's minecraft":            true,
+		"plex status":                true,
+		"is plex down? restart it":   false,
+		"is the admin password down": false,
+		"delete plex":                false,
+		"why is plex down?":          false,
+	} {
+		got := statusQuestion.MatchString(s) && !fixWords.MatchString(s) && !riskyWords.MatchString(s)
+		if got != want {
+			t.Errorf("%q: quick=%v, want %v", s, got, want)
+		}
+	}
+}
+
+func TestTitan_ListedServiceWinsOverFoundContainers(t *testing.T) {
+	if got := listedFirst([]string{"mealie", "docker-mealie-db"}); len(got) != 1 || got[0] != "mealie" {
+		t.Fatalf("got %v", got)
+	}
+	if got := listedFirst([]string{"plex", "jellyfin"}); len(got) != 2 {
+		t.Fatalf("two listed services stay two: %v", got)
+	}
+}

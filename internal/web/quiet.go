@@ -162,6 +162,7 @@ func (a *App) confirmUp(w http.ResponseWriter, r *http.Request) {
 // SweepQuiet ends quiet on services that have been up for 2 hours straight
 // since it started. It runs after every round of checks.
 func (a *App) SweepQuiet(ctx context.Context) {
+	a.SweepChats(ctx)
 	qs, err := a.DB.Quiets(ctx)
 	if err != nil {
 		return

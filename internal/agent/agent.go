@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Verdicts from the guard.
@@ -42,6 +43,13 @@ type User struct {
 	Manages []string
 	// MustChange is set after an owner's reset (see db.ChangePassword).
 	MustChange int
+	// Thread keeps one conversation's history apart from the account's
+	// others (a Home Assistant Assist chat, say). "" is the account's own
+	// chat on the page.
+	Thread string
+	// Plain asks for full sentences for this answer (read out by a voice
+	// assistant), whatever the house style is.
+	Plain bool
 }
 
 // Runs reports whether u was handed service id to run. The room never runs
@@ -61,6 +69,9 @@ func (u User) Runs(id string) bool {
 func (u User) key() string {
 	if u.Room {
 		return "#room"
+	}
+	if u.Thread != "" {
+		return u.Name + "#" + u.Thread
 	}
 	return u.Name
 }
@@ -111,6 +122,7 @@ type Agent struct {
 
 	mu      sync.Mutex
 	history map[string][]Message
+	used    map[string]time.Time // when each history was last added to
 	last    map[string][]Message // the whole last turn, tool results too, for Explain
 }
 
@@ -122,7 +134,8 @@ type Turn struct {
 	Proposals []Proposal `json:"proposals,omitempty"`
 	Calls     []string   `json:"calls,omitempty"` // tool calls, for the log
 
-	asked string // the person's message, for checks on what the helper proposes
+	asked string    // the person's message, for checks on what the helper proposes
+	given []Message // what the quick path answered from, so Explain has it
 }
 
 // screen catches the plainly destructive asks without spending a model call.
@@ -298,7 +311,7 @@ const historyNote = `
 
 const cavemanStyle = `Talk like a caveman: very short, no filler words, simple words, max about 15 words. Start with one emoji that fits (👀 looking, ✅ fine, 🔴 down, 🔧 fix, 📦 downloading, 🤷 don't know). Example: "🔴 Minecraft sleep. Me start it? Press Yes." The person can press Explain for the long version, so don't explain unless asked. If the message needs no words (thanks, ok, nice), answer with one emoji only.`
 
-const plainStyle = `Keep replies short and friendly, in plain words. No commands, no jargon.`
+const plainStyle = `Keep replies short and friendly, in plain words. No commands, no jargon. Plain text only: no Markdown, no asterisks, no lists, no emoji (it may be read out loud).`
 
 const explainPrompt = `Explain your last answer to the person in plain, full sentences: what you found, why it matters, and what happens next. Use what the tools showed. No more than 6 sentences, no emoji, no caveman talk.`
 
@@ -326,6 +339,10 @@ const nudgePrompt = `(From T.I.T.A.N, not the person.) You told them to press Ye
 
 // Ask answers one message: guard first, then the helper.
 func (a *Agent) Ask(ctx context.Context, u User, text string) Turn {
+	if t, ok := a.quickStatus(ctx, u, text); ok {
+		a.keep(u, text, t.Reply, append(t.given, Message{Role: "user", Content: text}, Message{Role: "assistant", Content: t.Reply}))
+		return t
+	}
 	if a.Models != nil && !a.Models.Switch.On() {
 		// Nothing goes to a model, not even the guard. Nothing can run either:
 		// no verdict from a guard means no tools and no proposals.
@@ -344,7 +361,7 @@ func (a *Agent) Ask(ctx context.Context, u User, text string) Turn {
 	}
 
 	style := cavemanStyle
-	if a.Plain {
+	if a.Plain || u.Plain {
 		style = plainStyle
 	}
 	sys := fmt.Sprintf(helperPrompt, a.Owner, u.Name, u.Role, style, a.skillList(u))
@@ -469,6 +486,9 @@ func (a *Agent) call(ctx context.Context, u User, c ToolCall, t *Turn) string {
 		if named := a.Tools.Named(u, t.asked); len(named) > 0 && !slices.Contains(named, svc) {
 			return "Not offered: they asked about " + strings.Join(named, ", ") + ", not " + args.Service + ". Only offer fixes for what they asked about."
 		}
+		if why := a.unasked(ctx, u, t.asked, svc); why != "" {
+			return why
+		}
 		p, err := a.Tools.Propose(ctx, u, args.Service, args.Action)
 		if err != nil {
 			return "Not allowed: " + err.Error()
@@ -527,12 +547,44 @@ func (a *Agent) remember(name string, m ...Message) {
 	if a.history == nil {
 		a.history = map[string][]Message{}
 	}
+	if _, ok := a.history[name]; !ok && strings.Contains(name, "#") && len(a.history) >= maxThreads {
+		// Threads come and go (every Assist chat is one); drop some other
+		// thread rather than grow for ever. People's own chats stay.
+		for k := range a.history {
+			if k != "#room" && strings.Contains(k, "#") {
+				delete(a.history, k)
+				delete(a.last, k)
+				break
+			}
+		}
+	}
 	h := append(a.history[name], m...)
 	if len(h) > 8 {
 		h = h[len(h)-8:]
 	}
 	a.history[name] = h
+	if a.used == nil {
+		a.used = map[string]time.Time{}
+	}
+	a.used[name] = time.Now()
 }
+
+// ForgetIdle drops every chat history (the room's too) not added to for d,
+// so an old chat doesn't carry into a new one days later.
+func (a *Agent) ForgetIdle(d time.Duration) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for k, t := range a.used {
+		if time.Since(t) > d {
+			delete(a.history, k)
+			delete(a.last, k)
+			delete(a.used, k)
+		}
+	}
+}
+
+// maxThreads is how many conversations are remembered at once.
+const maxThreads = 300
 
 // Explain asks the helper to say its last answer again in full sentences.
 // The button sends no text of the person's, so it skips the guard.
@@ -563,5 +615,15 @@ func (a *Agent) Forget(name string) {
 	a.mu.Lock()
 	delete(a.history, name)
 	delete(a.last, name)
+	for k := range a.history {
+		if strings.HasPrefix(k, name+"#") {
+			delete(a.history, k)
+		}
+	}
+	for k := range a.last {
+		if strings.HasPrefix(k, name+"#") {
+			delete(a.last, k)
+		}
+	}
 	a.mu.Unlock()
 }
