@@ -457,9 +457,11 @@ type plexAll struct {
 }
 
 var statTitles = map[string]string{
-	"top_movies": "Most watched films", "popular_movies": "Popular films",
-	"top_tv": "Most watched shows", "popular_tv": "Popular shows",
-	"top_music": "Most played music", "last_watched": "Last watched",
+	// popular_movies and popular_tv (most people) are left out: in one
+	// house they're the same list as most watched.
+	"top_movies": "Most watched films",
+	"top_tv":     "Most watched shows",
+	"top_music":  "Most played music", "last_watched": "Last watched",
 	"top_users": "Who watched most", "top_platforms": "Watched on",
 }
 
@@ -623,9 +625,12 @@ func (a *App) plexImage(w http.ResponseWriter, r *http.Request) {
 	}
 	src := a.media().Tautulli
 	q := url.Values{"cmd": {"pms_image_proxy"}, "apikey": {os.Getenv(src.KeyEnv)}, "img": {t}, "width": {"300"}, "height": {"450"}, "fallback": {"poster"}}
-	a.proxyImage(w, r, strings.TrimRight(src.URL, "/")+"/api/v2?"+q.Encode(), nil)
+	if !a.proxyImage(w, r, strings.TrimRight(src.URL, "/")+"/api/v2?"+q.Encode(), nil) {
+		http.Error(w, "no picture", 502)
+	}
 }
 
+// proxyImage copies a picture from u, and writes nothing unless it is one.
 func (a *App) proxyImage(w http.ResponseWriter, r *http.Request, u string, hdr http.Header) bool {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
@@ -635,13 +640,11 @@ func (a *App) proxyImage(w http.ResponseWriter, r *http.Request, u string, hdr h
 	}
 	resp, err := a.mediaHTTP().Do(req)
 	if err != nil {
-		http.Error(w, "no picture", 502)
 		return false
 	}
 	defer resp.Body.Close()
 	ct := resp.Header.Get("Content-Type")
 	if resp.StatusCode != 200 || !strings.HasPrefix(ct, "image/") {
-		http.Error(w, "no picture", 502)
 		return false
 	}
 	w.Header().Set("Content-Type", ct)
@@ -764,6 +767,9 @@ type sResult struct {
 	} `json:"mediaInfo"`
 }
 
+// tmdbImages is TMDB's image server (tests point it at a fake).
+var tmdbImages = "https://image.tmdb.org"
+
 var tmdbPoster = regexp.MustCompile(`^/[A-Za-z0-9]+\.(jpg|png)$`)
 
 func seerrPoster(p string) string {
@@ -822,23 +828,38 @@ func (a *App) requestsSearch(w http.ResponseWriter, r *http.Request) {
 	if len(q) > 100 {
 		q = q[:100]
 	}
-	path := "/api/v1/discover/trending?page=1"
-	if q != "" {
-		path = "/api/v1/search?page=1&query=" + seerrQuery(q)
-	}
-	var res struct {
-		Results []sResult `json:"results"`
-	}
-	if err := a.seerr(r.Context(), "GET", path, nil, &res); err != nil {
-		seerrFail(w, err)
-		return
-	}
 	items := []SeerrItem{}
-	for _, s := range res.Results {
-		if s.MediaType != "movie" && s.MediaType != "tv" {
-			continue
+	seen := map[string]bool{}
+	pages := 1
+	if q == "" {
+		pages = 4 // Seerr gives 20 a page; popular shows 50
+	}
+	for page := 1; page <= pages && len(items) < 50; page++ {
+		path := fmt.Sprintf("/api/v1/discover/trending?page=%d", page)
+		if q != "" {
+			path = "/api/v1/search?page=1&query=" + seerrQuery(q)
 		}
-		items = append(items, s.item(""))
+		var res struct {
+			Results []sResult `json:"results"`
+		}
+		if err := a.seerr(r.Context(), "GET", path, nil, &res); err != nil {
+			if page > 1 {
+				break
+			}
+			seerrFail(w, err)
+			return
+		}
+		if len(res.Results) == 0 {
+			break
+		}
+		for _, s := range res.Results {
+			key := fmt.Sprintf("%s/%d", s.MediaType, s.ID)
+			if (s.MediaType != "movie" && s.MediaType != "tv") || seen[key] || len(items) >= 50 {
+				continue
+			}
+			seen[key] = true
+			items = append(items, s.item(""))
+		}
 	}
 	writeJSON(w, 200, map[string]any{"results": items, "trending": q == ""})
 }
@@ -1064,7 +1085,19 @@ func (a *App) seerrImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m := a.media()
-	a.proxyImage(w, r, strings.TrimRight(m.Seerr.URL, "/")+"/imageproxy/tmdb/t/p/w300_and_h450_face"+p, http.Header{"X-Api-Key": {os.Getenv(m.Seerr.KeyEnv)}})
+	base := strings.TrimRight(m.Seerr.URL, "/")
+	hdr := http.Header{"X-Api-Key": {os.Getenv(m.Seerr.KeyEnv)}}
+	// Seerr's own image cache (newer Seerr has /tmdb in the path, Overseerr
+	// not), then TMDB's image server itself, where Seerr gets them anyway.
+	for _, u := range []string{base + "/imageproxy/tmdb/t/p/w300_and_h450_face" + p, base + "/imageproxy/t/p/w300_and_h450_face" + p} {
+		if a.proxyImage(w, r, u, hdr) {
+			return
+		}
+	}
+	if a.proxyImage(w, r, tmdbImages+"/t/p/w300_and_h450_face"+p, nil) { // never the key
+		return
+	}
+	http.Error(w, "no picture", 502)
 }
 
 //go:embed media.html

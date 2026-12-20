@@ -63,7 +63,7 @@ role (the Household tablet), and never changes the list.
 
 ## On a tablet (Home Assistant)
 
-Two Webpage cards, each in its own view (panel mode fills the screen):
+One Webpage card in its own view (panel mode fills the screen). The page has its own Plex and Requests buttons, so one tab is enough; open `/requests` instead to start on Requests:
 
 ```yaml
 views:
@@ -74,14 +74,6 @@ views:
     cards:
       - type: iframe
         url: http://<unraid-ip>:8130/plex#device=<kiosk-2 key>
-        aspect_ratio: 100%
-  - title: Requests
-    path: requests
-    icon: mdi:movie-search
-    type: panel
-    cards:
-      - type: iframe
-        url: http://<unraid-ip>:8130/requests#device=<kiosk-2 key>
         aspect_ratio: 100%
 ```
 
@@ -102,9 +94,10 @@ the T.I.T.A.N tab already uses: if that one works, these do too.
   T.I.T.A.N account. It resets an hour after the first ask, and after a
   restart. `per_hour: off` takes the cap away; then only Seerr's own limit
   on the Family account (if any) applies, and every ask still waits for a yes.
-- **Posters missing**: Plex posters come through Tautulli; search posters
-  come through Seerr's image cache (`/imageproxy`). An old Overseerr without
-  it shows no search posters; everything else still works.
+- **Posters missing**: Plex posters come through Tautulli. Search posters
+  come through Seerr's image cache (`/imageproxy`), and from TMDB's image
+  server when Seerr has none (T.I.T.A.N needs to reach image.tmdb.org; the
+  Seerr key never goes there).
 - **Names**: who is watching, top users and player names ("Kim's iPad")
   show only to `media.names`. Everyone else sees "Someone" and the kind of
   player. The Family tablet is in a shared room, so leave it at owner unless

@@ -24,6 +24,7 @@
   header { position:sticky; top:0; z-index:5; background:var(--panel); border-bottom:1px solid var(--line); padding:10px 18px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
   header h1 { margin:0; font-size:1.35rem; color:var(--head); font-family: Fraunces, Georgia, serif; font-weight:600; }
   header .views { display:flex; gap:8px; margin-left:auto; }
+  header .views button { min-width:120px; font-size:1.05rem; }
   .pill { border:1px solid var(--line); border-radius:99px; padding:3px 12px; font-size:.9rem; white-space:nowrap; }
   .pill.up { color:var(--good); border-color:var(--good); } .pill.down { color:var(--bad); border-color:var(--bad); } .pill.warn { color:var(--warn); border-color:var(--warn); }
   main { padding:14px 18px 40px; }
@@ -83,8 +84,8 @@
   <h1 id="title">Plex</h1>
   <span id="status" role="status" aria-live="polite"></span>
   <div class="views" aria-label="Pages">
-    <button class="quiet hidden" id="toPlex" data-go="/plex">Plex</button>
-    <button class="quiet hidden" id="toRequests" data-go="/requests">Requests</button>
+    <button class="quiet hidden" id="toPlex">Plex</button>
+    <button class="quiet hidden" id="toRequests">Requests</button>
   </div>
 </header>
 
@@ -366,30 +367,40 @@ $('apprSave').addEventListener('click', async () => {
 $('searchForm').addEventListener('submit', e => { e.preventDefault(); search($('q').value.trim()); });
 $('trending').addEventListener('click', () => { $('q').value = ''; search(''); });
 
-// ---- start ----
-let timers = [];
+// ---- start: one page, two views; the buttons switch without reloading ----
+let me = null;
+const views = { plex: { box: 'plexView', title: 'Plex', loaded: false, timer: null }, requests: { box: 'reqView', title: 'Ask for a film or show', loaded: false, timer: null } };
+function showView(name) {
+  for (const [k, v] of Object.entries(views)) {
+    const on = k === name;
+    $(v.box).classList.toggle('hidden', !on);
+    const b = $(k === 'plex' ? 'toPlex' : 'toRequests');
+    if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    if (!on && v.timer) { clearInterval(v.timer); v.timer = null; }
+  }
+  $('title').textContent = views[name].title;
+  document.title = 'T.I.T.A.N · ' + (name === 'plex' ? 'Plex' : 'Requests');
+  $('status').classList.toggle('hidden', name !== 'plex');
+  history.replaceState(null, '', '/' + name + location.search);
+  const v = views[name];
+  if (name === 'plex') { loadPlex(); v.timer = setInterval(loadPlex, 30000); }
+  else {
+    if (!v.loaded) { search(''); v.loaded = true; if (me.role === 'owner') { $('approversBox').classList.remove('hidden'); loadApprovers(); } }
+    loadAsked(); v.timer = setInterval(loadAsked, 60000);
+  }
+}
 async function start() {
-  const me = await signIn();
+  me = await signIn();
   if (!me) { $('signin').classList.remove('hidden'); return; }
   const want = location.pathname.replace(/\/$/, '') === '/requests' ? 'requests' : 'plex';
   const view = me[want] ? want : me.plex ? 'plex' : me.requests ? 'requests' : '';
-  $('toPlex').classList.toggle('hidden', !(me.plex && me.requests));
-  $('toRequests').classList.toggle('hidden', !(me.plex && me.requests));
+  const both = me.plex && me.requests;
+  $('toPlex').classList.toggle('hidden', !both);
+  $('toRequests').classList.toggle('hidden', !both);
   if (!view) { $('signinMsg').textContent = 'The Plex and Requests pages aren\'t on for ' + me.name + '. Ask ' + (me.owner_name || 'the owner') + '.'; $('signin').classList.remove('hidden'); return; }
-  document.querySelectorAll('[data-go]').forEach(b => {
-    if ((b.dataset.go === '/plex') === (view === 'plex')) b.setAttribute('aria-current', 'page');
-    b.addEventListener('click', () => { location.href = b.dataset.go + location.search; });
-  });
-  if (view === 'plex') {
-    document.title = 'T.I.T.A.N · Plex'; $('title').textContent = 'Plex';
-    $('plexView').classList.remove('hidden');
-    loadPlex(); timers.push(setInterval(loadPlex, 30000));
-  } else {
-    document.title = 'T.I.T.A.N · Requests'; $('title').textContent = 'Ask for a film or show';
-    $('reqView').classList.remove('hidden');
-    search(''); loadAsked(); timers.push(setInterval(loadAsked, 60000));
-    if (me.role === 'owner') { $('approversBox').classList.remove('hidden'); loadApprovers(); }
-  }
+  $('toPlex').addEventListener('click', () => showView('plex'));
+  $('toRequests').addEventListener('click', () => showView('requests'));
+  showView(view);
 }
 start();
 </script>
