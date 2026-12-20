@@ -96,10 +96,20 @@ matches.
 ```
 TITAN_AUTHENTIK_GATE_SECRET=<the secret the proxy sends>
 TITAN_AUTHENTIK_USERS=blake=wizard,madi=madi   # Authentik name -> T.I.T.A.N account; unlisted = same name
+TITAN_AUTHENTIK_CREATE=on                       # optional: make the account on the first Authentik sign-in
 ```
 
-- Only people who already have a T.I.T.A.N account get in. The owner still makes
-  accounts and sets roles; Authentik's groups never raise a role.
+- Without `TITAN_AUTHENTIK_CREATE=on`, only people who already have a T.I.T.A.N
+  account get in, and the owner makes accounts.
+- With it on, a person in a house group who has no account gets one on their
+  first visit, at their group's role (`friends`/`guests` friend, `household`/
+  `family` family). `admin` makes a family account, never an owner: only an owner
+  makes an owner. The new account's password is random and unknown; they sign in
+  through Authentik, or an owner's reset gives them one. Who may come in is
+  decided in Authentik (the T.I.T.A.N app's group bindings), so only an Authentik
+  admin can let someone in.
+- Authentik's groups never raise the role of an account that exists; the owner
+  changes roles in T.I.T.A.N.
 - The person's Authentik group must reach their T.I.T.A.N role, or nothing opens:
   `admin` opens owner; `household`, `family` (and FAITH's old `parent`,
   `kid-pro`, `kid-lite`) open family; `friends` and `guests` open friend. Take

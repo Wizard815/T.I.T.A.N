@@ -152,8 +152,9 @@ func (a *App) Handler() http.Handler {
 }
 
 // authentikSession starts a normal session when the gated proxy says
-// Authentik signed this person in and they have a T.I.T.A.N account.
-// Nobody gets an account this way; the owner still makes them.
+// Authentik signed this person in and they have a T.I.T.A.N account. With
+// Authentik.Create on, a person in a house group with no account gets one at
+// their group's role (never owner); otherwise the owner still makes accounts.
 func (a *App) authentikSession(w http.ResponseWriter, r *http.Request) {
 	name := a.Authentik.Account(r)
 	if name == "" {
@@ -164,12 +165,22 @@ func (a *App) authentikSession(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	ceiling := auth.Ceiling(r)
 	u, err := a.Auth.DB.GetUser(r.Context(), name)
+	if errors.Is(err, db.ErrNotFound) && a.Authentik.Create && ceiling != "" {
+		role := auth.NewRole(ceiling)
+		if _, err := a.Auth.AddAuthentikUser(r.Context(), name, role); err != nil {
+			slog.Info("authentik sign-in: could not make an account", "account", name, "err", err)
+			return
+		}
+		slog.Info("authentik sign-in: made an account", "account", name, "role", role)
+		u, err = a.Auth.DB.GetUser(r.Context(), name)
+	}
 	if err != nil {
 		slog.Info("authentik sign-in: no usable T.I.T.A.N account", "account", name)
 		return
 	}
-	if ceiling := auth.Ceiling(r); !auth.Allows(ceiling, u.Role) {
+	if !auth.Allows(ceiling, u.Role) {
 		slog.Info("authentik sign-in: Authentik group too low for this account", "account", name, "role", u.Role, "group_allows", ceiling)
 		return
 	}
