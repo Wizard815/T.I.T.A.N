@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/http/cookiejar"
 	"testing"
@@ -70,5 +71,71 @@ func TestTitan_AuthentikHeaderSignIn(t *testing.T) {
 	w.app.Authentik = auth.Authentik{}
 	if _, code := visit("X-Authentik-Gate", "", "X-Authentik-Username", "blake", "X-Authentik-Groups", "admin"); code != 401 {
 		t.Fatalf("off when no secret: %d", code)
+	}
+}
+
+func TestTitan_AuthentikCreatesAccounts(t *testing.T) {
+	w := newWorld(t)
+	const gate = "gate-secret-0123456789abcdef"
+	visit := func(user, groups string) (*client, int) {
+		jar, _ := cookiejar.New(nil)
+		c := &client{t: t, w: w, c: &http.Client{Jar: jar}}
+		req, _ := http.NewRequest("GET", w.srv.URL+"/", nil)
+		req.Header.Set("X-Authentik-Gate", gate)
+		req.Header.Set("X-Authentik-Username", user)
+		req.Header.Set("X-Authentik-Groups", groups)
+		resp, err := c.c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		code, _ := c.do("GET", "/api/me", nil)
+		return c, code
+	}
+
+	// Off by default: nobody is made.
+	w.app.Authentik = auth.Authentik{Secret: gate}
+	if _, code := visit("newfriend", "friends"); code != 401 {
+		t.Fatalf("create off: want 401, got %d", code)
+	}
+	if _, err := w.app.Auth.DB.GetUser(context.Background(), "newfriend"); err == nil {
+		t.Fatal("create off made an account")
+	}
+
+	w.app.Authentik = auth.Authentik{Secret: gate, Create: true}
+	for _, tc := range []struct{ user, groups, role string }{
+		{"newfriend", "friends", "friend"},
+		{"newguest", "guests", "friend"},
+		{"newcousin", "family", "family"},
+		{"newadmin", "admin", "family"}, // never owner
+	} {
+		c, code := visit(tc.user, tc.groups)
+		if code != 200 {
+			t.Fatalf("%s: want 200, got %d", tc.user, code)
+		}
+		if _, me := c.do("GET", "/api/me", nil); me["role"] != tc.role {
+			t.Fatalf("%s in %s: want role %s, got %v", tc.user, tc.groups, tc.role, me)
+		}
+	}
+	// No house group, a bad name, or no gate: nothing is made.
+	for _, user := range []string{"nogroup", "Bad Name!"} {
+		groups := "constructor"
+		if user != "nogroup" {
+			groups = "friends"
+		}
+		if _, code := visit(user, groups); code != 401 {
+			t.Fatalf("%q: want 401, got %d", user, code)
+		}
+	}
+	if _, err := w.app.Auth.DB.GetUser(context.Background(), "nogroup"); err == nil {
+		t.Fatal("an account was made with no house group")
+	}
+	// The made account has no password anyone knows.
+	if _, _, err := w.app.Auth.Login(context.Background(), "newfriend", "changeme"); err == nil {
+		t.Fatal("made account opened with changeme")
+	}
+	// A later, lower group still closes it.
+	if _, code := visit("newcousin", "friends"); code != 401 {
+		t.Fatalf("family account in friends tier: want 401, got %d", code)
 	}
 }

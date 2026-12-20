@@ -53,6 +53,8 @@ type App struct {
 	OwnerName     string         // shown to people, e.g. "Wizard"
 	Secure        bool           // Secure cookies (behind HTTPS)
 	Authentik     auth.Authentik // header sign-in behind the gated proxy (off when its Secret is empty)
+	AuthentikAPI  AuthentikAPI   // recovery links for Authentik resets (authreset.go; off when unset)
+	resetList     resets
 	// ModelCalls is the owner's "Model calls" switch, shared with the
 	// models and the ranker (see models.go).
 	ModelCalls *agent.Switch

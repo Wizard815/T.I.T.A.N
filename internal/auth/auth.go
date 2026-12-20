@@ -121,6 +121,24 @@ func (a *Auth) AddUser(ctx context.Context, name, role, pw string) (string, erro
 	return name, a.DB.AddUser(ctx, name, role, h)
 }
 
+// AddAuthentikUser makes an account for a person Authentik vouched for. It
+// has a random password nobody knows: they sign in through Authentik, and an
+// owner's reset gives them a password of their own if they want one.
+func (a *Auth) AddAuthentikUser(ctx context.Context, name, role string) (string, error) {
+	name, err := CheckName(name)
+	if err != nil {
+		return "", err
+	}
+	if !config.ValidRole(role) || role == config.Owner {
+		return "", errors.New("Role must be friend or family.")
+	}
+	h, err := Hash(NewToken())
+	if err != nil {
+		return "", err
+	}
+	return name, a.DB.AddUser(ctx, name, role, h)
+}
+
 // Login checks a name and password and returns a new session token.
 func (a *Auth) Login(ctx context.Context, name, pw string) (string, *db.User, error) {
 	name = strings.ToLower(strings.TrimSpace(name))

@@ -20,6 +20,16 @@ import (
 type Authentik struct {
 	Secret string            // TITAN_AUTHENTIK_GATE_SECRET; "" turns it off
 	Names  map[string]string // Authentik username -> T.I.T.A.N account (TITAN_AUTHENTIK_USERS); unlisted = same name
+	Create bool              // TITAN_AUTHENTIK_CREATE=on: a person in a house group with no account gets one (NewRole)
+}
+
+// NewRole is the role a new account made from an Authentik sign-in gets: the
+// group's ceiling, but never owner. Only an owner makes an owner.
+func NewRole(ceiling string) string {
+	if ceiling == "owner" {
+		return "family"
+	}
+	return ceiling
 }
 
 // ParseNames reads "blake=wizard, madi=madi".
