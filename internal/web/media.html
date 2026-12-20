@@ -69,7 +69,6 @@
   .res { display:grid; grid-template-columns:100px 1fr; gap:12px; padding:10px; }
   .res .poster { width:100px; height:150px; }
   .res b { color:var(--head); font-size:1.05rem; } .res p { margin:4px 0 8px; color:var(--muted); font-size:.88rem; overflow:hidden; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; }
-  .confirm { border:1px solid var(--warn); border-radius:10px; padding:8px; display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
   .asked { display:grid; gap:8px; }
   .asked .row { display:grid; grid-template-columns:44px 1fr auto; gap:12px; align-items:center; padding:8px 10px; }
   .asked .poster { width:44px; height:66px; }
@@ -136,8 +135,14 @@
       <div id="results" class="results"></div>
     </section>
     <section>
-      <h2>Asked for from here <span id="left" class="pill"></span></h2>
+      <h2>Requested from here <span id="left" class="pill"></span></h2>
       <div id="asked" class="asked"></div>
+    </section>
+    <section id="reviewBox" class="hidden">
+      <h2>Family requests to check <span id="reviewCount" class="pill"></span></h2>
+      <p class="msg">These were approved right away. Keep leaves them be. Remove deletes the request in Seerr, so the title reads as not requested again.</p>
+      <p id="reviewMsg" class="msg" role="status" aria-live="polite"></p>
+      <div id="review" class="asked"></div>
     </section>
     <section id="approversBox" class="hidden">
       <h2>Who can approve Family asks</h2>
@@ -282,25 +287,18 @@ async function search(q) {
 function resultCard(it) {
   const name = it.title + (it.year ? ' (' + it.year + ')' : '');
   const act = el('div', {});
-  const ask = el('button', { type: 'button' }, 'Ask for it');
-  ask.addEventListener('click', () => {
-    const yes = el('button', { type: 'button' }, 'Yes, ask');
-    const no = el('button', { type: 'button', class: 'quiet' }, 'No');
-    const box = el('div', { class: 'confirm' }, el('span', {}, 'Ask for ' + name + (it.kind === 'tv' ? ', every season' : '') + '?'), yes, no);
-    no.addEventListener('click', () => { act.replaceChildren(ask); ask.focus(); });
-    yes.addEventListener('click', async () => {
-      yes.disabled = no.disabled = true;
-      try {
-        const r = await api('/api/media/requests', { method: 'POST', body: { kind: it.kind, id: it.id } });
-        act.replaceChildren(el('span', { class: 'badge ok' }, 'Asked for'));
-        $('reqMsg').textContent = r.says; $('reqMsg').className = 'msg good';
-        loadAsked();
-      } catch (e) {
-        act.replaceChildren(ask);
-        $('reqMsg').textContent = e.message; $('reqMsg').className = 'msg bad';
-      }
-    });
-    act.replaceChildren(box); yes.focus();
+  const ask = el('button', { type: 'button', 'aria-label': 'Request ' + name }, 'Request');
+  ask.addEventListener('click', async () => {
+    ask.disabled = true;
+    try {
+      const r = await api('/api/media/requests', { method: 'POST', body: { kind: it.kind, id: it.id } });
+      act.replaceChildren(el('span', { class: 'badge ok' }, 'Requested'));
+      $('reqMsg').textContent = r.says; $('reqMsg').className = 'msg good';
+      loadAsked();
+    } catch (e) {
+      ask.disabled = false;
+      $('reqMsg').textContent = e.message; $('reqMsg').className = 'msg bad';
+    }
   });
   if (it.can_ask) act.append(ask);
   return el('div', { class: 'res card' },
@@ -315,8 +313,8 @@ async function loadAsked() {
   let d;
   try { d = await api('/api/media/requests'); }
   catch (e) { $('asked').replaceChildren(el('p', { class: 'msg bad' }, e.message)); return; }
-  $('left').textContent = d.left_this_hour < 0 ? 'No limit' : d.left_this_hour + ' more asks this hour';
-  if (!d.requests.length) { $('asked').replaceChildren(el('p', { class: 'msg' }, 'Nothing asked for yet. Search above.')); return; }
+  $('left').textContent = d.left_this_hour < 0 ? 'No limit' : d.left_this_hour + ' more requests this hour';
+  if (!d.requests.length) { $('asked').replaceChildren(el('p', { class: 'msg' }, 'Nothing requested yet. Search above.')); return; }
   const cls = s => s === 'Declined' || s === 'Failed' ? 'bad' : s === 'Done' || s === 'Approved' ? 'ok' : 'tc';
   $('asked').replaceChildren(...d.requests.map(r => el('div', { class: 'row card' },
     poster(r.poster, r.title),
@@ -364,12 +362,37 @@ $('apprSave').addEventListener('click', async () => {
   try { await api('/api/owner/media/approvers', { method: 'PUT', body: { approvers: list } }); $('apprMsg').textContent = 'Saved. ' + list.length + (list.length === 1 ? ' person' : ' people') + ' can approve.'; $('apprMsg').className = 'msg good'; loadApprovers(); }
   catch (e) { $('apprMsg').textContent = e.message; $('apprMsg').className = 'msg bad'; }
 });
+async function loadReview() {
+  let d;
+  try { d = await api('/api/owner/media/review'); }
+  catch (e) { $('review').replaceChildren(el('p', { class: 'msg bad' }, e.message)); return; }
+  $('reviewCount').textContent = d.review.length ? d.review.length + ' to check' : '';
+  if (!d.review.length) { $('review').replaceChildren(el('p', { class: 'msg' }, 'Nothing to check.')); return; }
+  $('review').replaceChildren(...d.review.map(rv => {
+    const name = rv.title + (rv.year ? ' (' + rv.year + ')' : '');
+    const box = el('div', { class: 'answer' });
+    const go = async keep => {
+      box.querySelectorAll('button').forEach(b => b.disabled = true);
+      try {
+        const res = await api('/api/owner/media/review/' + rv.request_id, { method: 'POST', body: { keep } });
+        $('reviewMsg').textContent = res.says; $('reviewMsg').className = 'msg good';
+      } catch (e) { $('reviewMsg').textContent = e.message; $('reviewMsg').className = 'msg bad'; }
+      loadReview(); loadAsked();
+    };
+    box.append(el('button', { type: 'button', onclick: () => go(true), 'aria-label': 'Keep ' + name }, 'Keep'), ' ',
+               el('button', { type: 'button', class: 'quiet', onclick: () => go(false), 'aria-label': 'Remove ' + name }, 'Remove'));
+    return el('div', { class: 'row card' },
+      poster(rv.poster, rv.title),
+      el('div', {}, el('b', {}, name), el('div', { class: 'msg' }, (rv.kind === 'tv' ? 'Show' : 'Film') + ' · ' + rv.by + ' · ' + ago(rv.at))),
+      box);
+  }));
+}
 $('searchForm').addEventListener('submit', e => { e.preventDefault(); search($('q').value.trim()); });
 $('trending').addEventListener('click', () => { $('q').value = ''; search(''); });
 
 // ---- start: one page, two views; the buttons switch without reloading ----
 let me = null;
-const views = { plex: { box: 'plexView', title: 'Plex', loaded: false, timer: null }, requests: { box: 'reqView', title: 'Ask for a film or show', loaded: false, timer: null } };
+const views = { plex: { box: 'plexView', title: 'Plex', loaded: false, timer: null }, requests: { box: 'reqView', title: 'Request a film or show', loaded: false, timer: null } };
 function showView(name) {
   for (const [k, v] of Object.entries(views)) {
     const on = k === name;
@@ -386,7 +409,10 @@ function showView(name) {
   if (name === 'plex') { loadPlex(); v.timer = setInterval(loadPlex, 30000); }
   else {
     if (!v.loaded) { search(''); v.loaded = true; if (me.role === 'owner' && !me.auto_approve) { $('approversBox').classList.remove('hidden'); loadApprovers(); } }
-    loadAsked(); v.timer = setInterval(loadAsked, 60000);
+    const checks = me.role === 'owner' && me.auto_approve && !me.device;
+    $('reviewBox').classList.toggle('hidden', !checks);
+    const tick = () => { loadAsked(); if (checks) loadReview(); };
+    tick(); v.timer = setInterval(tick, 60000);
   }
 }
 async function start() {
