@@ -134,7 +134,7 @@ sends nothing.
 ```
 TITAN_AUTHENTIK_API_URL=https://auth.example.com
 TITAN_AUTHENTIK_API_TOKEN=<token of an Authentik service account>
-TITAN_AUTHENTIK_EMAIL_STAGE=<optional: email stage id, if Authentik asks for one>
+TITAN_AUTHENTIK_EMAIL_STAGE=<id of the email stage that sends the link>
 ```
 
 - Make a service account in Authentik. Give it "Can view User" globally. Give
@@ -143,9 +143,10 @@ TITAN_AUTHENTIK_EMAIL_STAGE=<optional: email stage id, if Authentik asks for one
   on an admin account or another service account. A global "Add user" would let
   a leaked token create users straight into a group, and a global "Reset
   Password" would let it reset an admin.
-- Authentik needs a recovery flow on its brand, and working email.
+- The service account also needs "view" on that one email stage, or Authentik
+  answers "Email stage not found". Authentik needs working email too.
 - Only for the person's own account (their T.I.T.A.N name, mapped back through
   `TITAN_AUTHENTIK_USERS`). Never a tablet or device account, never the room.
   Only owners who are people answer.
 - Asks live only in T.I.T.A.N's memory. A restart drops waiting asks.
-- Unset the URL or token to turn it off.
+- Unset the URL, token or stage to turn it off.

@@ -6,7 +6,8 @@ package web
 // recovery link to that person's own Authentik address. T.I.T.A.N never sees
 // the link.
 //
-// - Off until TITAN_AUTHENTIK_API_URL and TITAN_AUTHENTIK_API_TOKEN are set.
+// - Off until TITAN_AUTHENTIK_API_URL, TITAN_AUTHENTIK_API_TOKEN and
+//   TITAN_AUTHENTIK_EMAIL_STAGE are set.
 //   The token is an Authentik service account with "view user" and, only on
 //   the named people's own accounts (never an admin), "reset user password"
 //   and "add user" (Authentik 2026.11 checks both for recovery).
@@ -16,6 +17,7 @@ package web
 // - Only owners (people, not devices) answer. Asks live in memory only.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -39,10 +41,10 @@ const AuthentikShownFor = 30 * time.Minute
 type AuthentikAPI struct {
 	URL   string // https://auth.example.com
 	Token string // service account token, env only
-	Stage string // optional email stage id (TITAN_AUTHENTIK_EMAIL_STAGE); empty = Authentik's default
+	Stage string // email stage id that sends the link (TITAN_AUTHENTIK_EMAIL_STAGE); Authentik needs it
 }
 
-func (c AuthentikAPI) on() bool { return c.URL != "" && c.Token != "" }
+func (c AuthentikAPI) on() bool { return c.URL != "" && c.Token != "" && c.Stage != "" }
 
 // RecoveryEmail asks Authentik to email username a one-time recovery link.
 func (c AuthentikAPI) RecoveryEmail(ctx context.Context, hc *http.Client, username string) error {
@@ -62,20 +64,24 @@ func (c AuthentikAPI) RecoveryEmail(ctx context.Context, hc *http.Client, userna
 			if !u.IsActive {
 				return errors.New("that Authentik account is turned off")
 			}
-			q := ""
-			if c.Stage != "" {
-				q = "?email_stage=" + url.QueryEscape(c.Stage)
-			}
-			return c.call(ctx, hc, "POST", fmt.Sprintf("%s%d/recovery_email/%s", base, u.PK, q), nil)
+			body, _ := json.Marshal(map[string]string{"email_stage": c.Stage})
+			return c.callBody(ctx, hc, "POST", fmt.Sprintf("%s%d/recovery_email/", base, u.PK), body, nil)
 		}
 	}
 	return errors.New("no Authentik account by that name")
 }
 
 func (c AuthentikAPI) call(ctx context.Context, hc *http.Client, method, u string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, method, u, nil)
+	return c.callBody(ctx, hc, method, u, nil, out)
+}
+
+func (c AuthentikAPI) callBody(ctx context.Context, hc *http.Client, method, u string, body []byte, out any) error {
+	req, err := http.NewRequestWithContext(ctx, method, u, bytes.NewReader(body))
 	if err != nil {
 		return err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
 	req.Header.Set("Accept", "application/json")

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -30,6 +31,13 @@ func fakeAuthentik(t *testing.T, token string) (*httptest.Server, *int32) {
 			}
 			w.Write([]byte(`{"results":[]}`))
 		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/api/v3/core/users/") && strings.HasSuffix(r.URL.Path, "/recovery_email/"):
+			var b struct {
+				Stage string `json:"email_stage"`
+			}
+			if json.NewDecoder(r.Body).Decode(&b) != nil || b.Stage != "stage-1" {
+				w.WriteHeader(400)
+				return
+			}
 			atomic.AddInt32(&made, 1)
 			sentTo.Store(strings.Split(r.URL.Path, "/")[5])
 			w.WriteHeader(204)
@@ -55,7 +63,7 @@ func TestTitan_AuthentikResetNeedsOwnersYes(t *testing.T) {
 		t.Fatalf("asking when off: want 403, got %d", code)
 	}
 
-	w.app.AuthentikAPI = AuthentikAPI{URL: ak.URL, Token: "ak-token"}
+	w.app.AuthentikAPI = AuthentikAPI{URL: ak.URL, Token: "ak-token", Stage: "stage-1"}
 	w.app.Authentik = auth.Authentik{Names: auth.ParseNames("blake=wizard")}
 	if code, _ := sam.do("POST", "/api/me/authentik-reset", nil); code != 200 {
 		t.Fatalf("sam asks: %d", code)
