@@ -53,8 +53,9 @@ dashboard's config, so keep that dashboard's editing to admins.
 
 On a tablet the page shows:
 
-- the chat with T.I.T.A.N, with what was asked there before ("everyone at
-  this tablet sees this");
+- both chats at once, even upright: the chat with T.I.T.A.N, with what
+  was asked there before ("everyone at this tablet sees this"), and the
+  `#room` everyone signed in shares;
 - **Asked on this tablet**: each ask with its verdict (answered, passed on,
   refused) and each fix it was offered, with what happened;
 - no Account tab.
@@ -90,8 +91,11 @@ helper and takes as long as the models do (tens of seconds on a busy
 Argos). A down service this device may fix also goes to the helper, so it
 can offer the fix. `plain: true` takes Markdown out of the reply.
 
-A conversation remembers the last few exchanges while T.I.T.A.N runs; the
-log of asks is kept with the other history and pruned with it. A wrong key
+T.I.T.A.N chats are short-lived: saved turns and the helper's memory of a
+chat go after 3 days (`TITAN_CHAT_KEEP`, e.g. `72h`). So the tablet's
+**Asked on this tablet** list covers the last 3 days of asks; the fixes it
+was offered stay listed. The room keeps its own log, and Overseer keeps the
+long record under pseudonyms. A wrong key
 is refused (401); 20 wrong keys from one address in 10 minutes are slowed
 down (429).
 

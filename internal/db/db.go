@@ -816,6 +816,16 @@ func (d *DB) Chats(ctx context.Context, name string, conv *string, limit int) ([
 	return out, rows.Err()
 }
 
+// PruneChats drops chats from before t: the T.I.T.A.N chat is short-lived
+// (Overseer keeps the long record, under pseudonyms).
+func (d *DB) PruneChats(ctx context.Context, t time.Time) (int64, error) {
+	r, err := d.ExecContext(ctx, `DELETE FROM chats WHERE at < ?`, t.Unix())
+	if err != nil {
+		return 0, err
+	}
+	return r.RowsAffected()
+}
+
 // Conversation is one thread of an account's chats, for a list.
 type Conversation struct {
 	ID    string `json:"conversation_id"`

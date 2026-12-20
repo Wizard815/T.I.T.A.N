@@ -218,6 +218,13 @@ func serve(cfgPath, dataPath string, d *db.DB, a *auth.Auth) error {
 	if d, err := time.ParseDuration(os.Getenv("TITAN_RECHECK")); err == nil && d > 0 {
 		app.Recheck = d // a lab or demo running faster than real time
 	}
+	if v := os.Getenv("TITAN_CHAT_KEEP"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			return fmt.Errorf("TITAN_CHAT_KEEP: %q isn't a time like 72h", v)
+		}
+		app.ChatKeep = d
+	}
 	if d, err := time.ParseDuration(os.Getenv("TITAN_HEAL_EVERY")); err == nil && d > 0 {
 		app.HealEvery = d
 	}

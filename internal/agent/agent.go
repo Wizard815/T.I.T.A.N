@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Verdicts from the guard.
@@ -121,6 +122,7 @@ type Agent struct {
 
 	mu      sync.Mutex
 	history map[string][]Message
+	used    map[string]time.Time // when each history was last added to
 	last    map[string][]Message // the whole last turn, tool results too, for Explain
 }
 
@@ -561,6 +563,24 @@ func (a *Agent) remember(name string, m ...Message) {
 		h = h[len(h)-8:]
 	}
 	a.history[name] = h
+	if a.used == nil {
+		a.used = map[string]time.Time{}
+	}
+	a.used[name] = time.Now()
+}
+
+// ForgetIdle drops every chat history (the room's too) not added to for d,
+// so an old chat doesn't carry into a new one days later.
+func (a *Agent) ForgetIdle(d time.Duration) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for k, t := range a.used {
+		if time.Since(t) > d {
+			delete(a.history, k)
+			delete(a.last, k)
+			delete(a.used, k)
+		}
+	}
 }
 
 // maxThreads is how many conversations are remembered at once.

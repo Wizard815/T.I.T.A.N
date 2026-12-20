@@ -112,6 +112,10 @@
     .top2 { grid-template-columns:minmax(0,1fr); }
     .chat .wrap { gap:6px; padding-top:6px; padding-bottom:6px; }
     .ask input { min-height:44px; } .ask button { min-width:64px; }
+    /* a wall tablet shows both chats at once, one above the other */
+    body.both .chat { height:72vh; } body.both .tabs { display:none; }
+    body.both .panes { grid-template-rows:minmax(0,1fr) minmax(0,1fr); gap:8px; }
+    body.both .pane.off { display:flex; } body.both .pane h2 { display:flex; }
   }
 
   /* 3. the uptime list, by type */
@@ -974,6 +978,7 @@ async function start() {
   try { $('srv').open = localStorage.getItem('titan.srv') !== '0'; } catch {}
   if (me.faith_url) { $('faith').href = me.faith_url; $('faith').classList.remove('hidden'); } else $('faith').classList.add('hidden');
   $('accountTab').classList.toggle('hidden', !!me.device);
+  document.body.classList.toggle('both', !!me.device);
   $('chatWho').textContent = me.device ? 'everyone at this tablet sees this' : 'only you see this';
   const picks = me.device ? [] : (me.devices || []);
   $('auditp').classList.toggle('hidden', !me.device && !picks.length);

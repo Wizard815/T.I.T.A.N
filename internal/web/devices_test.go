@@ -7,6 +7,7 @@ import (
 	"net/http/cookiejar"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -435,5 +436,35 @@ func TestTitan_NoFixOfferedForAServiceThatIsUp(t *testing.T) {
 	_, res := w.api(familyKey, "POST", "/api/v1/ask", map[string]string{"message": "faith won't answer me, can you restart it?"})
 	if props := res["proposals"].([]any); len(props) != 1 {
 		t.Fatalf("a reported problem may get its fix: %v", res)
+	}
+}
+
+func TestTitan_ChatsAreDroppedAfterThreeDays(t *testing.T) {
+	w := newWorld(t)
+	withDevices(t, w)
+	k2 := w.tablet(familyKey)
+	k2.do("POST", "/api/chat", map[string]string{"message": "tell me about faith"})
+	k2.do("POST", "/api/chat", map[string]string{"message": "and plex?"})
+	if w.app.Agent.HistoryLen("kiosk-2") == 0 {
+		t.Fatal("the helper remembers the chat")
+	}
+	// One turn is four days old.
+	w.app.DB.Exec(`UPDATE chats SET at = at - 4*86400 WHERE text = 'tell me about faith'`)
+	w.app.SweepChats(context.Background())
+	_, ch := k2.do("GET", "/api/chats", nil)
+	if turns := ch["turns"].([]any); len(turns) != 1 || turns[0].(map[string]any)["text"] != "and plex?" {
+		t.Fatalf("only the last three days stay: %v", ch)
+	}
+	if w.app.Agent.HistoryLen("kiosk-2") == 0 {
+		t.Fatal("a chat used today stays in the helper's memory")
+	}
+	w.app.DB.Exec(`UPDATE chats SET at = at - 3600`)
+	w.app.ChatKeep = time.Nanosecond
+	w.app.SweepChats(context.Background())
+	if n := w.app.Agent.HistoryLen("kiosk-2"); n != 0 {
+		t.Fatalf("an idle chat is forgotten: %d", n)
+	}
+	if _, ch := k2.do("GET", "/api/chats", nil); len(ch["turns"].([]any)) != 0 {
+		t.Fatalf("saved chats go too: %v", ch)
 	}
 }

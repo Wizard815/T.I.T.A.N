@@ -69,6 +69,10 @@ type App struct {
 	// FrameAncestors may show the page in a frame (Home Assistant), from
 	// TITAN_FRAME_ANCESTORS; checked by ParseOrigins.
 	FrameAncestors []string
+	// ChatKeep is how long the T.I.T.A.N chat is kept, saved and in the
+	// helper's memory (TITAN_CHAT_KEEP; 3 days when 0). The room keeps its
+	// own, longer log; fixes stay in the audit.
+	ChatKeep time.Duration
 
 	// Recheck is how long T.I.T.A.N waits after a fix, or after a service
 	// goes down, before checking again (30 s when 0). Labs set it shorter.

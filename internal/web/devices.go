@@ -405,6 +405,27 @@ func (a *App) v1Audit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"account": userFrom(r).Name, "role": userFrom(r).Role, "items": items})
 }
 
+// chatKeep is ChatKeep, 3 days when unset.
+func (a *App) chatKeep() time.Duration {
+	if a.ChatKeep > 0 {
+		return a.ChatKeep
+	}
+	return 72 * time.Hour
+}
+
+// SweepChats drops T.I.T.A.N chats older than chatKeep, saved and in the
+// helper's memory. Runs after every round of checks.
+func (a *App) SweepChats(ctx context.Context) {
+	if n, err := a.DB.PruneChats(ctx, time.Now().Add(-a.chatKeep())); err != nil {
+		slog.Warn("chat sweep", "err", err)
+	} else if n > 0 {
+		slog.Info("dropped old chats", "turns", n)
+	}
+	if a.Agent != nil {
+		a.Agent.ForgetIdle(a.chatKeep())
+	}
+}
+
 // pageChats is GET /api/chats: the signed-in account's own chat on the
 // page, so a reload (or a tablet) shows what was said.
 func (a *App) pageChats(w http.ResponseWriter, r *http.Request) {
