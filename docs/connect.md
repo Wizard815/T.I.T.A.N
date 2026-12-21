@@ -96,10 +96,20 @@ matches.
 ```
 TITAN_AUTHENTIK_GATE_SECRET=<the secret the proxy sends>
 TITAN_AUTHENTIK_USERS=blake=wizard,madi=madi   # Authentik name -> T.I.T.A.N account; unlisted = same name
+TITAN_AUTHENTIK_CREATE=on                       # optional: make the account on the first Authentik sign-in
 ```
 
-- Only people who already have a T.I.T.A.N account get in. The owner still makes
-  accounts and sets roles; Authentik's groups never raise a role.
+- Without `TITAN_AUTHENTIK_CREATE=on`, only people who already have a T.I.T.A.N
+  account get in, and the owner makes accounts.
+- With it on, a person in a house group who has no account gets one on their
+  first visit, at their group's role (`friends`/`guests` friend, `household`/
+  `family` family). `admin` makes a family account, never an owner: only an owner
+  makes an owner. The new account's password is random and unknown; they sign in
+  through Authentik, or an owner's reset gives them one. Who may come in is
+  decided in Authentik (the T.I.T.A.N app's group bindings), so only an Authentik
+  admin can let someone in.
+- Authentik's groups never raise the role of an account that exists; the owner
+  changes roles in T.I.T.A.N.
 - The person's Authentik group must reach their T.I.T.A.N role, or nothing opens:
   `admin` opens owner; `household`, `family` (and FAITH's old `parent`,
   `kid-pro`, `kid-lite`) open family; `friends` and `guests` open friend. Take
@@ -112,3 +122,31 @@ TITAN_AUTHENTIK_USERS=blake=wizard,madi=madi   # Authentik name -> T.I.T.A.N acc
 
 - **Argos's system monitor** sees only Argos's own box (CPU, GPUs). T.I.T.A.N can show GPU numbers from `GET /api/gpu/latest` with a `json` info line, but that's not a source of containers.
 - **Overseer** already collects Docker, Unraid, Home Assistant, Hermes, Argos and Omi. A read-only `GET /api/inventory` there could later feed T.I.T.A.N everything at once, including non-Docker things. That's an Overseer change, not built.
+
+### Authentik password resets
+
+A signed-in person can ask for a reset of their own Authentik password on
+their Account page. The ask waits on the owner's page (Authentik resets). When
+an owner presses Yes, T.I.T.A.N asks Authentik to email a one-time recovery
+link to that person's Authentik email. T.I.T.A.N never sees the link. Decline
+sends nothing.
+
+```
+TITAN_AUTHENTIK_API_URL=https://auth.example.com
+TITAN_AUTHENTIK_API_TOKEN=<token of an Authentik service account>
+TITAN_AUTHENTIK_EMAIL_STAGE=<id of the email stage that sends the link>
+```
+
+- Make a service account in Authentik. Give it "Can view User" globally. Give
+  it "Reset Password" and "Add user" only on the accounts of people who may
+  use the button (Authentik 2026.11 checks both for a recovery email). Never
+  on an admin account or another service account. A global "Add user" would let
+  a leaked token create users straight into a group, and a global "Reset
+  Password" would let it reset an admin.
+- The service account also needs "view" on that one email stage, or Authentik
+  answers "Email stage not found". Authentik needs working email too.
+- Only for the person's own account (their T.I.T.A.N name, mapped back through
+  `TITAN_AUTHENTIK_USERS`). Never a tablet or device account, never the room.
+  Only owners who are people answer.
+- Asks live only in T.I.T.A.N's memory. A restart drops waiting asks.
+- Unset the URL, token or stage to turn it off.

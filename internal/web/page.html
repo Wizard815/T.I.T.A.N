@@ -359,6 +359,12 @@
       <p class="hint">Off stops every model call T.I.T.A.N makes (the safety check, the helper, triage and the ranker) without stopping the container. The board, checks and Yes buttons keep working, and self-heal falls back to its plain rule. It stays off after a restart until you turn it back on.</p>
       <div class="mc"><button class="quiet" role="switch" id="mcSwitch" aria-checked="true" aria-labelledby="mcTitle">On</button><span id="mcMsg" role="status" aria-live="polite"></span></div>
     </section>
+    <section id="akOwner" class="hidden">
+      <h2>Authentik resets</h2>
+      <p class="hint">People who asked for a reset of their own Authentik password. Yes has Authentik email them a one-time reset link (30 minutes). T.I.T.A.N never sees the link.</p>
+      <table><thead><tr><th>Who</th><th>Asked</th><th></th></tr></thead><tbody id="akAsks"></tbody></table>
+      <p class="msg" id="akOwnerMsg" role="status" aria-live="polite"></p>
+    </section>
     <section>
       <h2>Inbox</h2>
       <p class="hint">Refused asks, things passed to you, fixes that failed, and services that went down.</p>
@@ -424,6 +430,12 @@
       <button type="submit" style="margin-top:10px">Change password</button>
       <p class="msg" id="pwMsg" role="status" aria-live="polite"></p>
     </form>
+    <div id="akReset" class="hidden" style="margin-top:22px">
+      <h2>Your Authentik password</h2>
+      <p class="hint">Forgot the password you sign in to the house apps with? Ask here. When the owner says Yes, Authentik emails a one-time reset link to your house email. It works for 30 minutes.</p>
+      <button type="button" id="akAsk">Ask for a reset link</button>
+      <p class="msg" id="akMsg" role="status" aria-live="polite"></p>
+    </div>
   </section>
 </div>
 
@@ -485,6 +497,7 @@ function show(view) {
     if (me && me.server_view) { loadServer(); srvTimer = setInterval(loadServer, 5000); }
     loadActivity(); loadAudit(); actTimer = setInterval(() => { loadActivity(); loadAudit(); }, 10000); }
   if (view === 'owner') loadOwner();
+  if (view === 'account') { loadMyReset(); timer = setInterval(() => { if ($('akMsg').textContent.startsWith('Asked')) loadMyReset(); }, 10000); }
   if (view === 'auto') { loadAuto(); autoTimer = setInterval(loadAutoRuns, 3000); }
 }
 
@@ -995,6 +1008,7 @@ $('autoForm').addEventListener('submit', async ev => {
 });
 
 async function loadOwner() {
+  loadResets();
   api('/api/owner/model-calls').then(r => showModelCalls(r.on)).catch(e => { $('mcMsg').textContent = e.message; });
   try {
     const notes = await api('/api/owner/inbox');
@@ -1050,6 +1064,38 @@ $('firstForm').addEventListener('submit', async ev => {
     $('lname').value = r.name; setTimeout(() => show('login'), 1500);
   } catch (e) { $('firstMsg').className = 'msg bad'; $('firstMsg').textContent = e.message; }
 });
+async function loadMyReset() {
+  try {
+    const r = await api('/api/me/authentik-reset');
+    $('akReset').classList.toggle('hidden', !r.on);
+    if (!r.on) return;
+    if (r.state === 'waiting') { $('akMsg').className = 'msg'; $('akMsg').textContent = 'Asked ' + ago(r.at) + '. Waiting for a Yes.'; }
+    else if (r.state === 'sent') { $('akMsg').className = 'msg good'; $('akMsg').textContent = 'Approved. Check your email for the reset link (it works for 30 minutes).'; }
+    else if (r.state === 'declined') { $('akMsg').className = 'msg bad'; $('akMsg').textContent = 'Your reset was declined. Ask the owner why.'; }
+    else if (r.state === 'failed') { $('akMsg').className = 'msg bad'; $('akMsg').textContent = "Authentik didn't send your link. Ask the owner."; }
+    else $('akMsg').textContent = '';
+  } catch { $('akReset').classList.add('hidden'); }
+}
+$('akAsk').addEventListener('click', async () => {
+  try { const r = await api('/api/me/authentik-reset', { method: 'POST' }); $('akMsg').className = 'msg'; $('akMsg').textContent = 'Asked just now. Waiting for a Yes.'; }
+  catch (e) { $('akMsg').className = 'msg bad'; $('akMsg').textContent = e.message; }
+});
+async function loadResets() {
+  try {
+    const r = await api('/api/owner/authentik-resets');
+    $('akOwner').classList.toggle('hidden', !r.on);
+    $('akAsks').replaceChildren(...(r.asks.length ? r.asks.map(q => el('tr', {}, el('td', {}, q.account), el('td', {}, ago(q.at)),
+      el('td', {}, el('div', { style: 'display:flex;gap:6px' },
+        el('button', { class: 'small', 'aria-label': 'Yes, email a reset link to ' + q.account, onclick: () => answerReset(q.account, true) }, 'Yes'),
+        el('button', { class: 'quiet small', 'aria-label': 'Decline the reset for ' + q.account, onclick: () => answerReset(q.account, false) }, 'Decline'))))) :
+      [el('tr', {}, el('td', { colspan: 3, class: 'hint' }, 'Nobody is waiting.'))]));
+  } catch { $('akOwner').classList.add('hidden'); }
+}
+async function answerReset(account, yes) {
+  try { const r = await api('/api/owner/authentik-resets/' + encodeURIComponent(account) + '/answer', { method: 'POST', body: { yes } }); $('akOwnerMsg').className = 'msg good'; $('akOwnerMsg').textContent = r.result; }
+  catch (e) { $('akOwnerMsg').className = 'msg bad'; $('akOwnerMsg').textContent = e.message; }
+  loadResets();
+}
 $('pwForm').addEventListener('submit', async ev => {
   ev.preventDefault();
   try { const r = await api('/api/password', { method: 'POST', body: { old: $('pwOld').value, new: $('pwNew').value } }); $('pwMsg').className = 'msg good'; $('pwMsg').textContent = r.result; setTimeout(() => show('login'), 1500); }
