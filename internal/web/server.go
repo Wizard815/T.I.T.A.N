@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -429,15 +428,10 @@ func (a *App) ownPassword(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) inbox(w http.ResponseWriter, r *http.Request) {
-	n, err := a.DB.Notes(r.Context())
+	n, err := a.notesFor(r.Context(), userFrom(r))
 	if err != nil {
 		fail(w, 500, err.Error())
 		return
-	}
-	// Backend notices are for people who run the house, not wall tablets,
-	// even a tablet with the owner role.
-	if a.Devices.Is(userFrom(r).Name) {
-		n = slices.DeleteFunc(n, func(x db.Note) bool { return x.Kind == "notice" })
 	}
 	if n == nil {
 		n = []db.Note{}

@@ -5,9 +5,14 @@ package web
 // family. TITAN_NOTICE_TOKEN can do this one thing.
 
 import (
+	"context"
 	"crypto/subtle"
 	"net/http"
+	"slices"
 	"strings"
+
+	"github.com/wizard815/titan/internal/agent"
+	"github.com/wizard815/titan/internal/db"
 )
 
 // notice takes {title, message, url}, the shape Upstream Manager's webhook
@@ -52,6 +57,16 @@ func (a *App) notice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// notesFor is the owner's inbox as u may read it. Backend notices are for
+// people who run the house, not wall tablets, even one with the owner role.
+func (a *App) notesFor(ctx context.Context, u agent.User) ([]db.Note, error) {
+	n, err := a.DB.Notes(ctx)
+	if a.Devices.Is(u.Name) {
+		n = slices.DeleteFunc(n, func(x db.Note) bool { return x.Kind == "notice" })
+	}
+	return n, err
 }
 
 // clip cuts s to at most n bytes without breaking a letter.

@@ -68,6 +68,15 @@ func TestTitan_NoticesStayOffOwnerTablets(t *testing.T) {
 		t.Fatal(err)
 	}
 	count := func(c *client) (n int) {
+		// The activity panel shows the inbox too.
+		_, act := c.do("GET", "/api/activity", nil)
+		items, _ := act["items"].([]any)
+		feed := 0
+		for _, i := range items {
+			if strings.HasPrefix(i.(map[string]any)["text"].(string), "notice: ") {
+				feed++
+			}
+		}
 		req, _ := http.NewRequest("GET", w.srv.URL+"/api/owner/inbox", nil)
 		resp, err := c.c.Do(req)
 		if err != nil {
@@ -82,6 +91,9 @@ func TestTitan_NoticesStayOffOwnerTablets(t *testing.T) {
 			if x.Kind == "notice" {
 				n++
 			}
+		}
+		if n != feed {
+			t.Fatalf("inbox has %d notices, activity has %d", n, feed)
 		}
 		return n
 	}
