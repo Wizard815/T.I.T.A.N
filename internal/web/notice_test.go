@@ -2,9 +2,12 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/wizard815/titan/internal/db"
 )
 
 func TestTitan_NoticesGoToTheOwnerInboxOnly(t *testing.T) {
@@ -55,5 +58,39 @@ func TestTitan_NoticesGoToTheOwnerInboxOnly(t *testing.T) {
 	}
 	if code, _ := w.login("sam").do("GET", "/api/owner/inbox", nil); code != 403 {
 		t.Fatalf("family read the inbox: %d", code)
+	}
+}
+
+func TestTitan_NoticesStayOffOwnerTablets(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	if err := w.app.DB.AddNote(ctx, "notice", "Upstream", "news"); err != nil {
+		t.Fatal(err)
+	}
+	count := func(c *client) (n int) {
+		req, _ := http.NewRequest("GET", w.srv.URL+"/api/owner/inbox", nil)
+		resp, err := c.c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var notes []db.Note
+		if err := json.NewDecoder(resp.Body).Decode(&notes); err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range notes {
+			if x.Kind == "notice" {
+				n++
+			}
+		}
+		return n
+	}
+	wiz := w.login("wizard")
+	if count(wiz) != 1 {
+		t.Fatal("the owner should see it")
+	}
+	w.app.Devices = &Devices{list: []Device{{Name: "wizard", Role: "owner"}}}
+	if count(wiz) != 0 {
+		t.Fatal("a device account saw a notice")
 	}
 }

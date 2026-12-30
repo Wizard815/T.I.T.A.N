@@ -74,7 +74,7 @@ You can do the same on the board (🤫 on a card, or "Quiet all"), or tell T.I.T
 
 ## Notices from backend apps
 
-`POST /api/hooks/notice` puts `{title, message, url}` in the owner's inbox (and the owner's ntfy, when set). It is for backend news, such as Upstream Manager's "an upstream has new commits". Family and friends never see it, and it never goes to the room.
+`POST /api/hooks/notice` puts `{title, message, url}` in the owner's inbox (and the owner's ntfy, when set). It is for backend news, such as Upstream Manager's "an upstream has new commits". Family and friends never see it, device accounts (wall tablets) don't either, and it never goes to the room.
 
 It has its own token, `TITAN_NOTICE_TOKEN`, which can do nothing else. A notice that is already waiting isn't added twice.
 
