@@ -46,6 +46,7 @@ type App struct {
 	HTTP        *http.Client
 	ExportToken string // Overseer's bearer token for /api/events
 	HookToken   string // Hermes's bearer token for /api/hooks/*
+	NoticeToken string // bearer token that may only add to the owner's inbox
 	GlanceToken string // DASH's bearer token for /api/glance (read-only)
 	// OverseerToken is T.I.T.A.N's lookup token for Overseer (house_history).
 	OverseerToken string

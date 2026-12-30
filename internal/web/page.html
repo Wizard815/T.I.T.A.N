@@ -1014,7 +1014,7 @@ async function loadOwner() {
   try {
     const notes = await api('/api/owner/inbox');
     $('inbox').replaceChildren(...(notes.length ? notes.map(n => el('tr', {},
-      el('td', {}, ago(n.at)), el('td', {}, n.kind.replace('_', ' ')), el('td', {}, n.name), el('td', {}, n.text),
+      el('td', {}, ago(n.at)), el('td', {}, n.kind.replace('_', ' ')), el('td', {}, n.name), el('td', { style: 'white-space: pre-line' }, n.text),
       el('td', {}, el('button', { class: 'quiet small', onclick: async () => { await api('/api/owner/inbox/' + n.id + '/done', { method: 'POST' }); loadOwner(); } }, 'Done')))) :
       [el('tr', {}, el('td', { colspan: 5, class: 'hint' }, 'Nothing waiting.'))]));
     const { users: people, runnable } = await api('/api/owner/users');
