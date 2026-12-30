@@ -24,7 +24,7 @@ func (a *App) activity(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	items := []ActivityItem{}
 	if u.Role == config.Owner {
-		notes, err := a.notesFor(ctx, u)
+		notes, err := a.DB.Notes(ctx)
 		if err == nil {
 			for _, n := range notes {
 				if len(items) >= 8 {

@@ -428,7 +428,7 @@ func (a *App) ownPassword(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) inbox(w http.ResponseWriter, r *http.Request) {
-	n, err := a.notesFor(r.Context(), userFrom(r))
+	n, err := a.DB.Notes(r.Context())
 	if err != nil {
 		fail(w, 500, err.Error())
 		return
