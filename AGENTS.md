@@ -34,3 +34,5 @@ T.I.T.A.N (Timely Intelligence for Tasks, Answers, and Navigation) is a status b
 - Secrets in env vars only. Dependencies pinned.
 - New behaviour gets a test (`go test ./...`); security rules especially. Test names: `TestTitan_*`, `TestHands_*`, `TestConfig_*`, `TestGateway_*`.
 - Run `gofmt -w .` before committing.
+
+Where the work stands and what is next (2026-12-24): [HANDOFF.md](HANDOFF.md).
