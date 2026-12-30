@@ -6,6 +6,7 @@ T.I.T.A.N (Timely Intelligence for Tasks, Answers, and Navigation) is a status b
 |---|---|
 | `cmd/titan` | board, login, chat, Overseer feed |
 | `cmd/titan-hands` | the only process with the Docker socket and the AMP login; named operations from its own allowlist, plus the read-only container list (`list`) |
+| `cmd/titan-fixer`, `internal/fixer` | a separate program: files `needs_owner` as Forgejo tickets, runs Ithaca in Workshop, opens pull requests ([docs/fixer.md](docs/fixer.md)) |
 | `internal/agent` | guard model, helper model with fallback, the code screen |
 | `internal/checks` | http, container, Uptime Kuma and freshness checks; uptime |
 | `internal/web` | routes, roles, fixes, owner pages |
@@ -17,6 +18,7 @@ T.I.T.A.N (Timely Intelligence for Tasks, Answers, and Navigation) is a status b
 
 ## Rules
 
+- **The fixer is not T.I.T.A.N.** It never merges or deploys, its model's only tool is bash in a Workshop room, and T.I.T.A.N never calls it except through the signed hook.
 - **No shell, ever.** Fixes are the named actions in `internal/config` and the ops in `internal/hands`. A new fix means a new named action, checked in titan and again in titan-hands.
 - **Guard first, allowlist always.** Every chat message goes through `Agent.Check`. The one exception is the quick path (`internal/agent/quick.go`): a plain status question about exactly one service the person can see is answered by code from their own status, with no model, no tools and no fix; fix words, risky words, or a down service they may fix send it through the guard. The guard fails closed (ask_owner). The allowlist, not the guard, is what keeps things safe.
 - **No fix for a service that is up** unless the person says something is wrong with it (`Agent.unasked`): a status question never brings an offer, whatever the helper tries.
@@ -32,7 +34,7 @@ T.I.T.A.N (Timely Intelligence for Tasks, Answers, and Navigation) is a status b
 - **The Plex and Requests pages read through T.I.T.A.N** (`internal/web/media.go`, [docs/media.md](docs/media.md)): keys stay in env, posters are proxied (Plex paths and TMDB file names only), who is watching shows only to `media.names`. Asks go to Seerr only as `media.requests.seerr_user` (no auto-approve in Seerr; `auto_approve` approves in T.I.T.A.N as `approve_as`), capped per account per hour; never the room. Only owners and the approvers an owner ticks on the Requests page (settings key `media.approvers`; never a non-owner device) approve or decline, and only the Family account's waiting asks. With `auto_approve`, each ask goes on the owner's check list (settings key `media.review`, `/api/owner/media/review`): Keep or Remove (deletes the request; also the Radarr/Sonarr entry and Seerr record unless it is on Plex or asked for by others), people owners only, never a device.
 - **Models are Argos names** (`titan-guard`, `titan-agent`, `titan-fallback`); pick real models in Argos.
 - Secrets in env vars only. Dependencies pinned.
-- New behaviour gets a test (`go test ./...`); security rules especially. Test names: `TestTitan_*`, `TestHands_*`, `TestConfig_*`, `TestGateway_*`.
+- New behaviour gets a test (`go test ./...`); security rules especially. Test names: `TestTitan_*`, `TestHands_*`, `TestConfig_*`, `TestGateway_*`, `TestFixer_*`.
 - Run `gofmt -w .` before committing.
 
 Where the work stands and what is next (2026-12-24): [HANDOFF.md](HANDOFF.md).

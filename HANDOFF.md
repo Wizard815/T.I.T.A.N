@@ -10,11 +10,13 @@ The status board and help desk for friends and family.
 - Handoff share: `memory/titan-auto-wiki.md`.
 
 ## Where things stand
-- The live copy is a local branch: main at PR 8 plus the board fix from branch `claude/park-down-ok`. `main` has moved on since (sign-in through Authentik).
+- Forgejo holds the main copy. GitHub gets a copy of `main` only, so merge on Forgejo, never on GitHub.
+- The board fix that only ran live is in `main` (2026-12-30).
+- `titan-fixer` is built but not set up on any computer ([docs/fixer.md](docs/fixer.md)).
 - Plex and Requests pages are live for the family tablet.
 
 ## Next steps
-- Merge or re-apply `claude/park-down-ok` before the next deploy, or the board fix is lost.
+- Set up `titan-fixer` and try it on one ticket.
 - Asked for, not built: more tools for owner and family with a safety check, a backup of whatever is touched, and those backups deleted 10 days after the user says it's fixed.
 
 ## Build and check
