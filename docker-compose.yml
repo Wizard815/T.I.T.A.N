@@ -17,6 +17,8 @@ services:
     depends_on: [titan-hands]
 
   titan-hands:
+    labels:
+      net.unraid.docker.icon: "/mnt/user/appdata/icons/png/titan-hands.png"
     image: titan:latest
     container_name: titan-hands
     entrypoint: ["/titan-hands"]
