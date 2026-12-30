@@ -1636,6 +1636,10 @@ func TestTitan_TriageIsShortAndOnlyWhenThereIsAFix(t *testing.T) {
 	if calls != 1 || len(w.docker.got()) != before {
 		t.Fatalf("down_ok still triaged (%d calls) or fixed (%v)", calls, w.docker.got()[before:])
 	}
+	// Still listed, but parked: not counted as down.
+	if c := w.login("wizard").board()["minecraft"]; c["status"] != "parked" {
+		t.Fatalf("down_ok card status %v, want parked", c["status"])
+	}
 	w.app.Cfg.DownOK = nil
 
 	// Self-heal off: nothing to choose, so no model call; the owner is told.
