@@ -1,0 +1,28 @@
+# Forgejo is the main copy of this repo. This pushes main and tags, nothing else,
+# to GitHub. No --force, --mirror or --prune: GitHub's other branches are left
+# alone, and if GitHub's main has commits Forgejo lacks, the run fails.
+# Not Forgejo's built-in push mirror: that one runs --mirror and deletes branches.
+name: Copy main and tags to GitHub
+on:
+  push:
+    branches: [main]
+    tags: ['*']
+  workflow_dispatch:
+jobs:
+  mirror:
+    runs-on: docker
+    steps:
+      - name: Push main and tags
+        env:
+          MIRROR_SSH_KEY: ${{ secrets.MIRROR_SSH_KEY }}
+          FORGE_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          umask 077
+          d=$(mktemp -d)
+          trap 'rm -rf "$d"' EXIT
+          printf '%s\n' "$MIRROR_SSH_KEY" > "$d/key"
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$d/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $d/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$d/known_hosts"
+          git -c http.extraHeader="Authorization: token $FORGE_TOKEN" clone -q --bare "${{ github.server_url }}/${{ github.repository }}.git" "$d/repo"
+          git -C "$d/repo" push git@github.com:Wizard815/T.I.T.A.N.git refs/heads/main:refs/heads/main 'refs/tags/*:refs/tags/*'
