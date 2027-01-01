@@ -113,6 +113,15 @@ func addMedia(m *http.ServeMux) {
 		}
 		w.Write([]byte(`{"response":{"result":"success","data":` + d + `}}`))
 	})
+	// A film with only cam copies out, for "why isn't it on Plex?".
+	m.HandleFunc("GET /radarr/api/v3/queue", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"records":[]}`)) })
+	m.HandleFunc("GET /radarr/api/v3/movie", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`[{"id":1,"title":"Werwulf","year":2026,"monitored":true,"hasFile":false,"isAvailable":true,"inCinemas":"2026-12-24T00:00:00Z"}]`))
+	})
+	m.HandleFunc("GET /radarr/api/v3/release", func(w http.ResponseWriter, r *http.Request) {
+		cam := `{"title":"Werwulf.2026.CAM","rejected":true,"rejections":["CAM is not wanted in profile"],"quality":{"quality":{"name":"CAM","source":"cam"}}}`
+		w.Write([]byte("[" + cam + "," + cam + "," + cam + "]"))
+	})
 	m.HandleFunc("GET /seerr/api/v1/request/count", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"pending":1,"processing":2}`))
 	})

@@ -120,3 +120,7 @@ the T.I.T.A.N tab already uses: if that one works, these do too.
   the family is fine with it.
 - **The room** never reaches these pages, and the asks are only ever made
   as the Family Seerr account, never as you.
+
+## "Why isn't it on Plex?"
+
+Ask T.I.T.A.N about a title in chat. With `pipeline:` set, it looks the title up in Radarr or Sonarr (and Seerr), and if the file is wanted and out, runs an interactive search, which grabs nothing. The answer is one of: still waiting for approval, declined, not requested, not out yet, not being watched for, only cam-quality copies, no copies at all, copies that fail the quality rules (with the reasons), or already downloaded. A search is kept for 10 minutes.

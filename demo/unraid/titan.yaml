@@ -19,6 +19,7 @@ pipeline:
   audience: family
   seerr:    {url: "http://127.0.0.1:9900/seerr"}
   sonarr:   {url: "http://127.0.0.1:9900/sonarr"}
+  radarr:   {url: "http://127.0.0.1:9900/radarr"}
   sabnzbd:  {url: "http://127.0.0.1:9900/sab"}
   tautulli: {url: "http://127.0.0.1:9900/tautulli"}
 services:
