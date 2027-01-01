@@ -146,6 +146,9 @@ type Runner struct {
 	// AfterRound is called after every round of checks.
 	AfterRound func(ctx context.Context)
 
+	searchMu sync.Mutex
+	searches map[string]searched // why.go: recent release searches
+
 	mu      sync.Mutex
 	last    map[string]db.Result
 	factsBy map[string][]string

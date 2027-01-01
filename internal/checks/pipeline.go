@@ -46,6 +46,7 @@ func (r *Runner) Pipeline(ctx context.Context, title string) (*PipelineReport, e
 	if p == nil {
 		return nil, fmt.Errorf("the media pipeline isn't set up (pipeline: in titan.yaml)")
 	}
+	whole := ctx // a search for copies takes longer than the board reads
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	rep := &PipelineReport{Downloads: []Download{}}
@@ -158,14 +159,22 @@ func (r *Runner) Pipeline(ctx context.Context, title string) (*PipelineReport, e
 		rep.Summary += fmt.Sprintf("; %d %s waiting for approval", rep.Pending, plural(rep.Pending, "request", "requests"))
 	}
 	if title = strings.ToLower(strings.TrimSpace(title)); title != "" {
-		rep.Match = matchTitle(rep, title)
+		if rep.Match = matchTitle(rep, title); rep.Match == "" {
+			rep.Match = r.why(whole, p, title)
+		}
 	}
 	return rep, nil
 }
 
+// matchTitle answers from what is downloading or just arrived, or "".
 func matchTitle(rep *PipelineReport, title string) string {
+	want, year := splitTitle(title)
 	for _, d := range rep.Downloads {
-		if strings.Contains(strings.ToLower(d.Title), title) {
+		name, y := d.Title, 0
+		if d.Kind == "movie" {
+			_, y = splitTitle(d.Title)
+		}
+		if titleScore(want, year, name, y) >= 2 || (d.Kind == "tv" && len(want) >= 4 && strings.Contains(strings.ToLower(name), want)) {
 			if d.Problem != "" {
 				return fmt.Sprintf("%s is stuck: %s", d.Title, d.Problem)
 			}
@@ -177,11 +186,12 @@ func matchTitle(rep *PipelineReport, title string) string {
 		}
 	}
 	for _, a := range rep.Arrived {
-		if strings.Contains(strings.ToLower(a), title) {
+		got, _ := splitTitle(a)
+		if got == want || (len(want) >= 4 && strings.HasPrefix(got, want+" s")) {
 			return a + " is already on Plex"
 		}
 	}
-	return "It isn't downloading and hasn't arrived on Plex recently. It may still be waiting for approval in Seerr, not be released yet, or not have been found."
+	return ""
 }
 
 func (r *Runner) arrQueue(ctx context.Context, src *config.Source, kind string) ([]Download, error) {
