@@ -137,6 +137,7 @@ func (a *App) Handler() http.Handler {
 	m.Handle("POST /api/hooks/quiet", a.hookAuth(a.quietPost))
 	m.Handle("DELETE /api/hooks/quiet/{service}", a.hookAuth(a.quietDelete))
 	m.Handle("GET /api/hooks/status", a.hookAuth(a.hookStatus))
+	m.HandleFunc("POST /api/hooks/notice", a.notice)
 
 	// A.U.T.O section: owners only, through A.U.T.O's run gateway.
 	m.Handle("GET /api/owner/auto", a.signedIn(config.Owner, a.autoInfo))

@@ -71,3 +71,18 @@ You can do the same on the board (🤫 on a card, or "Quiet all"), or tell T.I.T
 - **Hermes says 401**: the secret differs, or the route isn't `signature: generic`. T.I.T.A.N signs with `X-Webhook-Signature-V2`.
 - **Nothing arrives**: `notify.hook` isn't set, or the thing is quiet (quiet sends nothing).
 - **"Hooks are off"**: `TITAN_HOOK_TOKEN` isn't set in T.I.T.A.N.
+
+## Notices from backend apps
+
+`POST /api/hooks/notice` puts `{title, message, url}` in the owner's inbox (and the owner's ntfy, when set). It is for backend news, such as Upstream Manager's "an upstream has new commits". Family and friends never see it, and it never goes to the room. A wall tablet shows it only if that device has the owner role.
+
+It has its own token, `TITAN_NOTICE_TOKEN`, which can do nothing else. A notice that is already waiting isn't added twice.
+
+In Upstream Manager:
+
+```
+UPSTREAM_NOTIFY_WEBHOOK=http://<titan>:8130/api/hooks/notice
+UPSTREAM_NOTIFY_WEBHOOK_TOKEN=<the same value as TITAN_NOTICE_TOKEN>
+```
+
+What goes wrong: **503 "Notices are off"** means `TITAN_NOTICE_TOKEN` isn't set.
