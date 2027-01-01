@@ -120,26 +120,43 @@ func rows(head string, l []string) string {
 	return head + ":\n" + strings.Join(l, "\n") + more
 }
 
+type haState struct {
+	ID    string `json:"entity_id"`
+	State string `json:"state"`
+	Attr  struct {
+		Name  string `json:"friendly_name"`
+		Unit  string `json:"unit_of_measurement"`
+		Class string `json:"device_class"`
+	} `json:"attributes"`
+}
+
+var haSummary = regexp.MustCompile(`(?i)\b(low|unavailable|offline|dead|updates?)\b`)
+
+// matches says whether every word is in the entity's id or name.
+func matches(s haState, words []string) bool {
+	hay := strings.ToLower(s.ID + " " + s.Attr.Name)
+	return !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(hay, w) })
+}
+
 func readHA(get getter, query string) (string, error) {
-	var states []struct {
-		ID    string `json:"entity_id"`
-		State string `json:"state"`
-		Attr  struct {
-			Name  string `json:"friendly_name"`
-			Unit  string `json:"unit_of_measurement"`
-			Class string `json:"device_class"`
-		} `json:"attributes"`
-	}
+	var states []haState
 	if err := get("/api/states", &states); err != nil {
 		return "", err
 	}
-	words := strings.Fields(strings.ToLower(query))
+	// Models ask in their own words ("low on battery"), not just device
+	// names: those get the summary, as does a name that matches nothing.
+	var words []string
+	if !haSummary.MatchString(query) {
+		words = strings.Fields(strings.ToLower(query))
+	}
 	var found, gone, low, updates []string
+	if len(words) > 0 && !slices.ContainsFunc(states, func(s haState) bool { return matches(s, words) }) {
+		words = nil
+	}
 	for _, s := range states {
 		line := strings.TrimSpace(fmt.Sprintf("%s (%s): %s %s", s.Attr.Name, s.ID, s.State, s.Attr.Unit))
 		if len(words) > 0 {
-			hay := strings.ToLower(s.ID + " " + s.Attr.Name)
-			if !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(hay, w) }) {
+			if matches(s, words) {
 				found = append(found, line)
 			}
 			continue

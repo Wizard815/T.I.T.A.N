@@ -62,6 +62,8 @@ func TestTitan_ChatHouseReadsAreOwnerOnlyAndReadOnly(t *testing.T) {
 	for _, c := range []struct{ system, query, want, not string }{
 		{"home_assistant", "", "Door battery (sensor.door_battery): 8 %", "not shown"},
 		{"home_assistant", "hall light", "unavailable", "Door"},
+		{"home_assistant", "low on battery", "Door battery", "not shown"},
+		{"home_assistant", "batteries", "Low batteries", "not shown"},
 		{"argos", "", "card hot", "not shown"},
 		{"forgejo", "", "w/titan: 2 open pull requests", "#4"},
 		{"forgejo", "w/titan", "ci on main: failure", "hunter2"},
