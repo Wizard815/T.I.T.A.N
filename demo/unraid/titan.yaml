@@ -22,6 +22,11 @@ pipeline:
   radarr:   {url: "http://127.0.0.1:9900/radarr"}
   sabnzbd:  {url: "http://127.0.0.1:9900/sab"}
   tautulli: {url: "http://127.0.0.1:9900/tautulli"}
+homelab:
+  home_assistant: {url: "http://127.0.0.1:9900/ha"}
+  argos:          {url: "http://127.0.0.1:9900/argosui"}
+  forgejo:        {url: "http://127.0.0.1:9900/forge"}
+  workshop:       {url: "http://127.0.0.1:9900/shop"}
 services:
   - {id: enshrouded, name: Enshrouded, group: Games, about: "Runs in AMP.", audience: friends, amp: Enshrouded01, check: {amp: true}, actions: [start_service, restart_service], join: "Server: Wizard's World at 192.168.20.5:15637. The password is pinned in the Discord #games channel."}
   - {id: tunnel, name: Outside access, group: Homelab, audience: owner, container: Unraid-Cloudflared-Tunnel, check: {container: true}, actions: [restart_service]}

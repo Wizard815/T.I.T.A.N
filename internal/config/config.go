@@ -55,6 +55,7 @@ type Config struct {
 	Limits   Limits    `yaml:"limits"`
 	Services []Service `yaml:"services"`
 	Pipeline *Pipeline `yaml:"pipeline"`
+	Homelab  *Homelab  `yaml:"homelab"`
 	// Media is the Plex page (from Tautulli) and the Requests page (asks
 	// Seerr as one Seerr account). Optional.
 	Media     *Media   `yaml:"media"`
@@ -136,6 +137,15 @@ type Pipeline struct {
 	Radarr   *Source `yaml:"radarr"`
 	Sabnzbd  *Source `yaml:"sabnzbd"`
 	Tautulli *Source `yaml:"tautulli"`
+}
+
+// Homelab is what the owner's chat may read besides the board and A.U.T.O.
+// Read only. Any part can be left out; key_env names the env var with a key.
+type Homelab struct {
+	HomeAssistant *Source `yaml:"home_assistant"` // a long-lived token
+	Argos         *Source `yaml:"argos"`          // the Argos page's URL, not the model API
+	Forgejo       *Source `yaml:"forgejo"`        // a read token
+	Workshop      *Source `yaml:"workshop"`       // its read key
 }
 
 // Media is the Plex page and the Requests page (media.go in web). Both read
@@ -551,6 +561,13 @@ func Parse(b []byte) (*Config, error) {
 		for name, src := range map[string]*Source{"seerr": p.Seerr, "sonarr": p.Sonarr, "radarr": p.Radarr, "sabnzbd": p.Sabnzbd, "tautulli": p.Tautulli} {
 			if src != nil && src.URL == "" {
 				return nil, fmt.Errorf("pipeline.%s needs a url", name)
+			}
+		}
+	}
+	if h := c.Homelab; h != nil {
+		for name, src := range map[string]*Source{"home_assistant": h.HomeAssistant, "argos": h.Argos, "forgejo": h.Forgejo, "workshop": h.Workshop} {
+			if src != nil && src.URL == "" {
+				return nil, fmt.Errorf("homelab.%s needs a url", name)
 			}
 		}
 	}

@@ -113,6 +113,17 @@ func addMedia(m *http.ServeMux) {
 		}
 		w.Write([]byte(`{"response":{"result":"success","data":` + d + `}}`))
 	})
+	// The owner's chat reads these (titan.yaml homelab:).
+	for path, body := range map[string]string{
+		"/ha/api/states":                               `[{"entity_id":"sensor.front_door_battery","state":"9","attributes":{"friendly_name":"Front door battery","device_class":"battery","unit_of_measurement":"%"}},{"entity_id":"light.hall","state":"unavailable","attributes":{"friendly_name":"Hall light"}}]`,
+		"/argosui/api/overview":                        `{"serving":{"on":true},"pcs":[{"name":"unraid","cards":[{"name":"MI50","temp_c":71,"mem_used_gb":28}]}],"problems":[{"message":"codebox is offline"}]}`,
+		"/forge/api/v1/repos/search":                   `{"data":[{"full_name":"demo/titan","open_pr_counter":1,"open_issues_count":2}]}`,
+		"/forge/api/v1/repos/demo/titan/pulls":         `[{"number":3,"title":"Fix the night check"}]`,
+		"/forge/api/v1/repos/demo/titan/actions/tasks": `{"workflow_runs":[{"name":"tests","status":"failure","head_branch":"main"}]}`,
+		"/shop/api/runs":                               `{"runs":[{"id":"r7","caller":"fixer","kind":"job","state":"failed","error":"out of memory"}]}`,
+	} {
+		m.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) })
+	}
 	// A film with only cam copies out, for "why isn't it on Plex?".
 	m.HandleFunc("GET /radarr/api/v3/queue", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"records":[]}`)) })
 	m.HandleFunc("GET /radarr/api/v3/movie", func(w http.ResponseWriter, r *http.Request) {

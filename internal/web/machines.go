@@ -25,7 +25,12 @@ const maxReport = 6000
 
 // CanMachines says whether this chat gets the A.U.T.O tools.
 func (a *App) CanMachines(u agent.User) bool {
-	return a.autoOn() && u.Role == config.Owner && !u.Room &&
+	return a.autoOn() && a.signedInOwner(u)
+}
+
+// signedInOwner is an owner in their own chat, not a device or another app.
+func (a *App) signedInOwner(u agent.User) bool {
+	return u.Role == config.Owner && !u.Room &&
 		!a.Devices.Is(u.Name) && !strings.HasPrefix(u.Name, "gateway:")
 }
 
