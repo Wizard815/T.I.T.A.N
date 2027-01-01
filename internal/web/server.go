@@ -141,6 +141,8 @@ func (a *App) Handler() http.Handler {
 
 	// A.U.T.O section: owners only, through A.U.T.O's run gateway.
 	m.Handle("GET /api/owner/auto", a.signedIn(config.Owner, a.autoInfo))
+	m.Handle("GET /api/owner/auto/fix", a.signedIn(config.Owner, a.autoFixGet))
+	m.Handle("PUT /api/owner/auto/fix", a.signedIn(config.Owner, a.autoFixPut))
 	m.Handle("POST /api/owner/auto/read", a.signedIn(config.Owner, a.autoRead))
 	m.Handle("GET /api/owner/auto/runs", a.signedIn(config.Owner, a.autoRuns))
 	m.Handle("POST /api/owner/auto/runs", a.signedIn(config.Owner, a.autoStart))

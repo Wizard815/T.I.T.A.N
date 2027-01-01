@@ -258,6 +258,7 @@ func serve(cfgPath, dataPath string, d *db.DB, a *auth.Auth) error {
 	runner.OnWarn = app.OnWarn
 	runner.AfterRound = app.SweepQuiet
 	go runner.Run(ctx)
+	go app.AutoFix(ctx)
 
 	addr := env("TITAN_ADDR", ":8130")
 	srv := &http.Server{Addr: addr, Handler: app.Handler(), ReadHeaderTimeout: 10 * time.Second}

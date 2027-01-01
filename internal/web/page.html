@@ -392,7 +392,7 @@
     <section aria-labelledby="autoTitle">
       <h2 id="autoTitle">A.U.T.O</h2>
       <p class="hint">Wizard's machines, from the A.U.T.O hub. Looks change nothing. A fix is offered to A.U.T.O and runs only after a Yes: <span id="autoYesHint">press Yes below, or on A.U.T.O's own page</span>. A.U.T.O keeps its own list of what each machine may do.</p>
-      <div class="mc"><button class="quiet" id="autoFleet">Machines</button><button class="quiet" id="autoProblems">Problems</button><span id="autoMsg" class="msg" role="status" aria-live="polite"></span></div>
+      <div class="mc"><button class="quiet" id="autoFleet">Machines</button><button class="quiet" id="autoProblems">Problems</button><button class="quiet" id="autoFixBtn" aria-pressed="false" title="When nobody answers for 15 minutes, T.I.T.A.N runs the fix through A.U.T.O. Never a reboot or package update.">Auto-fix: off</button><span id="autoMsg" class="msg" role="status" aria-live="polite"></span></div>
       <pre class="logs" id="autoOut" aria-live="polite">Press Machines or Problems.</pre>
     </section>
     <section aria-labelledby="autoAskTitle">
@@ -958,9 +958,18 @@ async function loadAuto() {
     if (keep && autoInfo.ops.some(o => o.name === keep)) $('autoOp').value = keep;
     autoArgsFor($('autoOp').value);
     $('autoMsg').textContent = '';
+    autoFixShow((await api('/api/owner/auto/fix')).on);
   } catch (e) { $('autoMsg').className = 'msg bad'; $('autoMsg').textContent = e.message; }
   loadAutoRuns();
 }
+function autoFixShow(on) {
+  $('autoFixBtn').textContent = 'Auto-fix: ' + (on ? 'on' : 'off');
+  $('autoFixBtn').setAttribute('aria-pressed', on ? 'true' : 'false');
+}
+$('autoFixBtn').addEventListener('click', async () => {
+  try { autoFixShow((await api('/api/owner/auto/fix', { method: 'PUT', body: { on: $('autoFixBtn').getAttribute('aria-pressed') !== 'true' } })).on); }
+  catch (e) { $('autoMsg').className = 'msg bad'; $('autoMsg').textContent = e.message; }
+});
 async function loadAutoRuns() {
   let runs;
   try { runs = (await api('/api/owner/auto/runs')).runs; } catch (e) { $('autoRuns').replaceChildren(el('tr', {}, el('td', { colspan: 5, class: 'hint' }, e.message))); return; }

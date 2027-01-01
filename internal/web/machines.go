@@ -11,6 +11,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -91,12 +93,26 @@ func (a *App) MachineFix(ctx context.Context, u agent.User, machine, action, tar
 	if run.Approval != nil {
 		what = run.Approval.Text
 	}
-	return "Offered, not run: " + what + ". It waits for their Yes in the A.U.T.O tab. Tell them that; there is no Yes button in this chat.", nil
+	auto := ""
+	if s, err := a.autoFixLoad(ctx); err == nil && s.On && !slices.Contains(neverAutoFix, action) {
+		auto = " Auto-fix is on, so T.I.T.A.N runs it if they don't answer in " + strconv.Itoa(int(autoFixWait.Minutes())) + " minutes."
+	}
+	return "Offered, not run: " + what + ". It waits for their Yes in the A.U.T.O tab." + auto + " Tell them that; there is no Yes button in this chat.", nil
 }
 
 // autoRun starts a run and waits until it ends or stop says so.
 func (a *App) autoRun(ctx context.Context, req gateway.Request, stop func(status string) bool) (gateway.Run, error) {
 	run, err := a.Auto.Start(ctx, req, "")
+	return a.autoWait(ctx, run, err, stop)
+}
+
+// autoResume waits for a run that has already started.
+func (a *App) autoResume(ctx context.Context, id string) (gateway.Run, error) {
+	run, err := a.Auto.Get(ctx, id)
+	return a.autoWait(ctx, run, err, func(string) bool { return false })
+}
+
+func (a *App) autoWait(ctx context.Context, run gateway.Run, err error, stop func(status string) bool) (gateway.Run, error) {
 	for err == nil && !gateway.Terminal(run.Status) && !stop(run.Status) {
 		select {
 		case <-ctx.Done():

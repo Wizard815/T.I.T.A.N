@@ -1,6 +1,12 @@
 package agent
 
-import "testing"
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
 
 func TestAgent_Screen(t *testing.T) {
 	for _, s := range []string{
@@ -113,5 +119,23 @@ func TestTitan_ListedServiceWinsOverFoundContainers(t *testing.T) {
 	}
 	if got := listedFirst([]string{"plex", "jellyfin"}); len(got) != 2 {
 		t.Fatalf("two listed services stay two: %v", got)
+	}
+}
+
+func TestTitan_PickFixOnlyListedKinds(t *testing.T) {
+	for answer, want := range map[string]string{
+		`{"action":"restart_service","target":"plex","why":"stopped"}`: "restart_service",
+		`{"action":"reboot","why":"x"}`:                                "",
+		`{"action":"update_packages"}`:                                 "",
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"role": "assistant", "content": answer}}}})
+		}))
+		a := &Agent{Models: &Models{URL: srv.URL, HTTP: srv.Client()}, Helper: "m"}
+		p, err := a.PickFix(context.Background(), "plex stopped", "report")
+		srv.Close()
+		if err != nil || p.Action != want {
+			t.Errorf("%s: %+v %v", answer, p, err)
+		}
 	}
 }

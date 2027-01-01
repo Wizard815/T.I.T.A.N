@@ -19,11 +19,17 @@ type fakeAuto struct {
 	mu  sync.Mutex
 	ch  map[string]chan bool
 	bys []string
+	// probs is what the problems op says; set, it also offers that op.
+	probs string
 }
 
 func (f *fakeAuto) Ops(c gateway.Caller) []gateway.Op {
-	return []gateway.Op{{Name: "fleet", Title: "machines"},
-		{Name: "fix", Title: "fix", Changes: true, Args: []gateway.Arg{{Name: "machine", Required: true}, {Name: "action", Required: true}, {Name: "why"}}}}
+	var more []gateway.Op
+	if f.probs != "" {
+		more = []gateway.Op{{Name: "problems", Title: "problems"}, {Name: "machine", Title: "machine", Args: []gateway.Arg{{Name: "machine", Required: true}}}}
+	}
+	return append(more, []gateway.Op{{Name: "fleet", Title: "machines"},
+		{Name: "fix", Title: "fix", Changes: true, Args: []gateway.Arg{{Name: "machine", Required: true}, {Name: "action", Required: true}, {Name: "why"}, {Name: "target"}}}}...)
 }
 func (f *fakeAuto) Check(ctx context.Context, c gateway.Caller, req gateway.Request) error {
 	if req.Args["action"] == "rm_rf" {
@@ -32,6 +38,14 @@ func (f *fakeAuto) Check(ctx context.Context, c gateway.Caller, req gateway.Requ
 	return nil
 }
 func (f *fakeAuto) Do(ctx context.Context, c gateway.Caller, r *gateway.Run) (string, error) {
+	switch r.Op {
+	case "problems":
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.probs, nil
+	case "machine":
+		return "nas: disk /mnt/cache 99% full", nil
+	}
 	if r.Op == "fleet" {
 		return "- nas (unraid): up, by " + r.By, nil
 	}

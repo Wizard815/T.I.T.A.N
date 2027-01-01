@@ -37,6 +37,7 @@ import (
 
 // App holds everything and implements agent.Tools.
 type App struct {
+	autoFixMu   sync.Mutex // autofix.go
 	Cfg         *config.Config
 	DB          *db.DB
 	Auth        *auth.Auth

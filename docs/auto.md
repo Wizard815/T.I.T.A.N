@@ -60,3 +60,14 @@ through its run gateway ([gateway.md](gateway.md)).
 ## From the chat
 
 A signed-in owner can also ask in chat ("is everything ok?", "how full are the disks on the nas?", "restart that service"). The helper reads A.U.T.O, collects logs or rechecks a machine, and can offer one fix a turn from that machine's own list. The fix waits for your Yes on the A.U.T.O tab or on A.U.T.O's page; the chat can't say Yes. Family, friends, the room, tablets and gateway keys never get these tools.
+
+## Auto-fix
+
+The **Auto-fix** button on the A.U.T.O tab is off until an owner turns it on. While it is on, T.I.T.A.N looks at A.U.T.O's problems every 3 minutes. A fix that has waited 15 minutes with no answer gets T.I.T.A.N's Yes. For a problem with no fix waiting, the model may pick one restart or clean-up, and A.U.T.O still refuses anything that isn't on the machine's list.
+
+- Never a reboot or a package update.
+- Each fix once a day, each problem once a day, three an hour at most.
+- A fix you answered is left alone, and **Quiet all** pauses everything.
+- Each one lands in your inbox with its result (and on ntfy if set).
+
+It needs the A.U.T.O key to have the approve scope. A problem's text comes from the machine's logs, so treat the machine's A.U.T.O list as what T.I.T.A.N may do there.
